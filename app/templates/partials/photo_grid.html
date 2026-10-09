@@ -1,0 +1,25 @@
+{% if photo_saved %}
+<p class="flash-ok photo-flash">✓ {{ photo_saved }} · saved automatically</p>
+{% endif %}
+{% if photo_warnings %}
+<ul class="warnings">
+  {% for w in photo_warnings %}<li>{{ w }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% if item.photos %}
+<p class="hint photo-hint">Drag to reorder · the first photo is the cover · click a photo to enlarge and browse
+  {% if item.photos_updated_at %}· photos updated {{ time_ago(item.photos_updated_at) }}{% endif %}</p>
+<div class="photo-grid" id="photo-sortable" data-item="{{ item.id }}">
+  {% for photo in item.photos %}
+  <figure class="photo-card {% if loop.first %}cover{% endif %}" draggable="true" data-id="{{ photo.id }}">
+    <img src="/photos/{{ item.sku }}/{{ photo.filename }}" alt="" loading="lazy">
+    {% if loop.first %}<figcaption>Cover</figcaption>{% endif %}
+    <button type="button" class="photo-del" title="Delete this photo"
+            hx-post="/photos/{{ photo.id }}/delete" hx-target="#photo-grid"
+            hx-confirm="Delete this photo?">✕</button>
+  </figure>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No photos yet.</p>
+{% endif %}

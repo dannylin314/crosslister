@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title if item else "New item" }} — CrossLister{% endblock %}
+{% block content %}
+<a href="/" class="back-link"
+   onclick="if(window.history.length>1){history.back();return false;}">← Back</a>
+{% if request.query_params.get("msg") %}<p class="flash-ok">{{ request.query_params.get("msg") }}</p>{% endif %}
+{% if request.query_params.get("error") %}<p class="warnings">{{ request.query_params.get("error") }}</p>{% endif %}
+
+<div class="page-head">
+  <h1>{% if item %}{% if item.custom_sku %}{{ item.custom_sku }} <span class="hint">({{ item.sku }})</span>{% else %}{{ item.sku }}{% endif %} <span class="badge badge-{{ item.status.value }}">{{ item.status.value }}</span>{% else %}New item{% endif %}</h1>
+  {% if item %}
+  <form method="post" action="/items/{{ item.id }}/delete"
+        onsubmit="return confirm('Delete {{ item.sku }} and its photos?');">
+    <button class="danger" {% if item.on_platform %}disabled title="Delist first"{% endif %}>Delete item</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if item and item.photos %}
+<details class="ai-draft">
+  <summary>✨ Generate listing details from photo (AI)</summary>
+
+  <p class="hint">Fills in brand, style, colour, material, condition, size, title and a formatted
+    description. Add measurements (optional) to include a measurement guide, matching your format.
+    <strong>Overwrites the title &amp; description; fills other empty fields only.</strong></p>
+
+  <div class="grid-measure">
+    <label>Collar <input name="m_collar" placeholder='e.g. 15&quot;'></label>
+    <label>Shoulder <input name="m_shoulder" placeholder='e.g. 17&quot;'></label>
+    <label>Pit to Pit <input name="m_pit_to_pit" placeholder='e.g. 24&quot;'></label>
+    <label>Sleeve <input name="m_sleeve"></label>
+    <label>Length <input name="m_length" placeholder='e.g. 29&quot;'></label>
+    <label>Waist <input name="m_waist"></label>
+    <label>Inseam <input name="m_inseam"></label>
+  </div>
+
+  <div class="ai-manual">
+    <h3>Use claude.ai (free, your Max plan)</h3>
+    <ol class="hint">
+      <li><a href="https://claude.ai" target="_blank">Open claude.ai</a>, attach your item photo, and paste this prompt:</li>
+    </ol>
+    <textarea id="ai-prompt" readonly rows="3">{{ ai_manual_prompt() }}</textarea>
+    <button type="button" class="small" onclick="navigator.clipboard.writeText(document.getElementById('ai-prompt').value); this.textContent='Copied ✓'">Copy prompt</button>
+    <form method="post" action="/items/{{ item.id }}/ai-apply" class="ai-apply-form" data-measure>
+      <label>Paste Claude's JSON reply here
+        <textarea name="ai_json" rows="4" placeholder='{ "brand": "...", "title": "..." }'></textarea>
+      </label>
+      <button type="submit" class="primary">Apply pasted listing</button>
+    </form>
+  </div>
+
+  {% if ai_configured() %}
+  <div class="ai-auto">
+    <h3>Or one click (Anthropic API)</h3>
+    <form method="post" action="/items/{{ item.id }}/ai-draft" data-measure>
+      <button type="submit" class="primary">✨ Generate from cover photo</button>
+      <span class="hint">Uses the API key in .env (a few pence per photo).</span>
+    </form>
+  </div>
+  {% endif %}
+</details>
+<script>
+/* copy the shared measurement inputs into whichever AI form is submitted */
+document.querySelectorAll('.ai-draft [data-measure]').forEach(function (f) {
+  f.addEventListener('submit', function () {
+    ['collar','shoulder','pit_to_pit','sleeve','length','waist','inseam'].forEach(function (k) {
+      var src = document.querySelector('.grid-measure [name="m_' + k + '"]');
+      if (!src) return;
+      var h = document.createElement('input');
+      h.type = 'hidden'; h.name = k; h.value = src.value;
+      f.appendChild(h);
+    });
+  });
+});
+</script>
+{% elif item %}
+<p class="hint ai-hint">💡 Add a photo below first, then you can generate all the listing details from it with AI.</p>
+{% endif %}
+
+<form method="post" action="{{ '/items/' ~ item.id if item else '/items' }}" class="item-form">
+  <div class="grid2">
+    <label>Title <span class="hint">(the inventory name — used where no
+      platform title is set)</span>
+      <input name="title" maxlength="100" required value="{{ item.title if item else '' }}">
+    </label>
+    <label>eBay title <span class="hint">(≤80 chars, keyword-first — blank
+      uses the title above)</span>
+      <input name="title_ebay" maxlength="80"
+             value="{{ item.title_ebay if item else '' }}"
+             placeholder="Brand Model Colour Size + the words buyers search">
+    </label>
+    <label>Vinted title <span class="hint">(≤100 chars — blank uses the
+      title above)</span>
+      <input name="title_vinted" maxlength="100"
+             value="{{ item.title_vinted if item else '' }}"
+             placeholder="Brand Model Colour Size in words and letters + style">
+    </label>
+    <label>Your SKU / identifier <span class="hint">(optional, your own code)</span>
+      <input name="custom_sku" maxlength="60" value="{{ item.custom_sku if item else '' }}"
+             placeholder="e.g. RAIL-A12">
+    </label>
+    <label>Brand
+      <input name="brand" value="{{ item.brand if item else '' }}">
+    </label>
+    <label>Category <span class="hint">(key in mappings/categories.json)</span>
+      <input name="category" value="{{ item.category if item else '' }}">
+    </label>
+    <label>Size
+      <input name="size" value="{{ item.size if item else '' }}">
+    </label>
+    <label>Colour
+      <input name="colour" value="{{ item.colour if item else '' }}">
+    </label>
+    <label>Material
+      <input name="material" value="{{ item.material if item else '' }}">
+    </label>
+    <label>Country of origin <span class="hint">(eBay customs; brand default if blank)</span>
+      <input name="country_of_origin" value="{{ item.country_of_origin if item else '' }}"
+             placeholder="e.g. Vietnam">
+    </label>
+    <label>Condition
+      <select name="condition">
+        {% for cond in Condition %}
+        <option value="{{ cond.value }}" {% if item and item.condition == cond %}selected{% endif %}>
+          {{ CONDITION_LABELS[cond] }}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Price (£)
+      <input name="price" type="number" step="0.01" min="0" required
+             value="{{ '%.2f'|format(item.price) if item else '' }}">
+    </label>
+    <label>Quantity
+      <input name="quantity" type="number" min="1" value="{{ item.quantity if item else 1 }}">
+    </label>
+    <label>eBay price override (£)
+      <input name="price_ebay" type="number" step="0.01" min="0"
+             value="{{ '%.2f'|format(item.price_ebay) if item and item.price_ebay is not none else '' }}">
+    </label>
+    <label>Vinted price override (£)
+      <input name="price_vinted" type="number" step="0.01" min="0"
+             value="{{ '%.2f'|format(item.price_vinted) if item and item.price_vinted is not none else '' }}">
+    </label>
+  </div>
+  <label>Description
+    <textarea name="description" rows="6">{{ item.description if item else '' }}</textarea>
+  </label>
+  <div class="save-row">
+    <button type="submit" class="primary">{{ "Save changes" if item else "Create item" }}</button>
+    {% if item %}<span class="hint">Details last saved {{ time_ago(item.updated_at) }}</span>{% endif %}
+  </div>
+</form>
+
+{% if item %}
+<section class="photos-section">
+  <h2>Platforms</h2>
+  {% set active_ebay = item.listings | selectattr("platform.value", "equalto", "ebay")
+                                     | selectattr("status.value", "equalto", "active") | list %}
+  {% set active_vinted = item.listings | selectattr("platform.value", "equalto", "vinted")
+                                       | selectattr("status.value", "equalto", "active") | list %}
+  {% if item.listings %}
+  <table class="items">
+    <thead><tr><th>Platform</th><th>Account</th><th>Listing</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>
+      {% for l in item.listings %}
+      <tr>
+        <td>{{ l.platform.value }}</td>
+        <td>{% if l.account %}{{ l.account.label }}{% elif l.seller_account %}<span class="acct-chip" title="Listed on the {{ l.seller_account }} eBay account">{{ l.seller_account }}</span>{% else %}<span class="hint">—</span>{% endif %}</td>
+        <td>{% if l.url %}<a href="{{ l.url }}" target="_blank">{{ l.platform_listing_id }}</a>
+            {% else %}{{ l.platform_listing_id }}{% endif %}</td>
+        <td><span class="badge badge-{{ 'listed' if l.status.value == 'active' else 'delisted' }}">{{ l.status.value }}</span></td>
+        <td class="mono">{{ l.created_at.strftime("%Y-%m-%d") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if active_ebay %}
+  <form method="post" action="/items/{{ item.id }}/delist/ebay" style="margin-top:0.8rem">
+    <button type="submit">End eBay listing</button>
+  </form>
+  {% elif item.status.value != "sold" %}
+  <form method="post" action="/items/{{ item.id }}/publish/ebay" style="margin-top:0.8rem">
+    <p class="hint">
+      eBay category: uses <code>mappings/categories.json</code> for
+      "{{ item.category or "(no category)" }}", or pick a suggestion:
+      <button type="button" hx-get="/ebay/suggest?q={{ (item.title ~ ' ' ~ item.brand) | urlencode }}"
+              hx-target="#cat-suggestions">Suggest categories</button>
+    </p>
+    <div id="cat-suggestions"></div>
+    <button type="submit" class="primary">Publish to eBay</button>
+  </form>
+  {% endif %}
+
+  {% set vinted_draft = item.draft_listing(Platform.VINTED) %}
+  {% if vinted_draft %}
+  <p class="hint" style="margin-top:0.8rem">📝 Saved as a Vinted <strong>draft</strong> —
+    finish it in Vinted → Drafts. It links back to this item automatically on your next import.</p>
+  {% endif %}
+  {% if not active_ebay %}
+  <form method="post" action="/items/{{ item.id }}/ebay/link" class="link-listing">
+    <label>Listed it on eBay yourself? Paste the link to record it here
+      <input name="url" placeholder="https://www.ebay.co.uk/itm/123456789012">
+    </label>
+    <button type="submit">Record eBay listing</button>
+    <p class="hint">Tracks a listing you created by hand — so it cross-delists when
+      the item sells on Vinted, and the app notices when it ends.</p>
+  </form>
+  {% endif %}
+
+  {% set vinted_accounts = vinted_account_options() %}
+  {% set live_account_ids = active_vinted | map(attribute="account_id") | select | list %}
+  {# accounts this item is NOT already live on — the ones it can still go up on #}
+  {% set free_accounts = [] %}
+  {% for aid, label in vinted_accounts %}
+    {% if aid not in live_account_ids %}{% set _ = free_accounts.append((aid, label)) %}{% endif %}
+  {% endfor %}
+
+  {% if active_vinted %}
+  <form method="post" action="/items/{{ item.id }}/vinted/update" style="margin-top:0.8rem">
+    <button type="submit">Update Vinted listing</button>
+    <span class="hint">Pushes the title, description and price above to the live
+      listing — it keeps its age, views and favourites (unlike a relist).</span>
+  </form>
+  {% endif %}
+
+  {% for listing in active_vinted %}
+  <form method="post" action="/items/{{ item.id }}/delist/vinted" style="margin-top:0.8rem">
+    <input type="hidden" name="account_id" value="{{ listing.account_id or 0 }}">
+    <button type="submit">Delete Vinted listing{% if listing.account %} on {{ listing.account.label }}{% endif %}</button>
+  </form>
+  {% endfor %}
+
+  {% if item.status.value != "sold" and vinted_accounts %}
+  {# Every account is offered, including ones this item is already live on:
+     a second copy is sometimes what you want (two of the same garment, or a
+     listing you'd rather duplicate than move). Those need "list it anyway"
+     ticked, because Vinted may read identical listings as duplicates. #}
+  <form method="post" action="/items/{{ item.id }}/publish/vinted" style="margin-top:0.8rem">
+    <p class="hint">Vinted (assisted): opens a browser with photos, title, description and
+      price pre-filled — you pick the category/brand/size and click Upload.</p>
+    {% if vinted_accounts|length > 1 %}
+    <label>Post on which account?
+      <select name="account_id">
+        {% for aid, label in vinted_accounts %}
+        <option value="{{ aid }}">{{ label }}{% if aid in live_account_ids %} — already live here{% endif %}</option>
+        {% endfor %}
+      </select></label>
+    {% else %}
+    <input type="hidden" name="account_id" value="{{ vinted_accounts[0][0] }}">
+    {% endif %}
+    {% if live_account_ids %}
+    <label class="inline-check">
+      <input type="checkbox" name="force" value="1">
+      List it anyway, even though it's already live there (posts a second copy)</label>
+    {% endif %}
+    <button type="submit" class="primary">Publish to Vinted</button>
+  </form>
+  <form method="post" action="/items/{{ item.id }}/vinted-draft" style="margin-top:0.5rem">
+    {% if vinted_accounts|length > 1 %}
+    <select name="account_id">
+      {% for aid, label in vinted_accounts %}
+      <option value="{{ aid }}">{{ label }}{% if aid in live_account_ids %} — already live here{% endif %}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="hidden" name="account_id" value="{{ vinted_accounts[0][0] }}">
+    {% endif %}
+    {% if live_account_ids %}
+    <label class="inline-check">
+      <input type="checkbox" name="force" value="1">
+      Draft it anyway, even though it's already live there</label>
+    {% endif %}
+    <button type="submit">Save as Vinted draft</button>
+    <span class="hint">Fills the form and clicks “Save as draft” — finish it in Vinted → Drafts.</span>
+  </form>
+  {% endif %}
+
+  {% if vinted_accounts %}
+  <form method="post" action="/items/{{ item.id }}/vinted/link" class="link-listing">
+    <label>Already posted it on Vinted? Paste the link to record it here
+      <input name="url" placeholder="https://www.vinted.co.uk/items/123456789">
+    </label>
+    {% if vinted_accounts|length > 1 %}
+    <label>On which account?
+      <select name="account_id">
+        {% for aid, label in vinted_accounts %}<option value="{{ aid }}">{{ label }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <button type="submit">Record Vinted listing</button>
+  </form>
+  {% endif %}
+
+  <form method="post" action="/items/{{ item.id }}/takedown" class="link-listing" style="margin-top:0.8rem">
+    <label>Listing removed by a platform? (e.g. counterfeit takedown) — shows a ⚠ flag in inventory
+      <input name="reason" maxlength="120" value="{{ item.takedown_reason }}"
+             placeholder="Vinted: potential counterfeit">
+    </label>
+    <button type="submit">{{ "Update flag" if item.takedown_reason else "Flag as removed" }}</button>
+    {% if item.takedown_reason %}<span class="hint">Clear the box and save to remove the flag.</span>{% endif %}
+  </form>
+</section>
+
+<section class="photos-section">
+  <div class="page-head">
+    <h2>Photos <span class="hint">(first photo is the cover; max 20)</span></h2>
+    {% if item.photos %}
+    <span class="dl-pair">
+      <a class="dl-button" href="/items/{{ item.id }}/photos.zip" download
+         title="All {{ item.photos|length }} photo(s) at the resolution you uploaded,
+numbered in display order. Re-encoded from the untouched originals with EXIF/GPS
+stripped, so nothing personal goes to a marketplace.">
+        ⤓ Download photos (full size)</a>
+      <a class="dl-alt" href="/items/{{ item.id }}/photos.zip?size=listed" download
+         title="The capped copies the app itself uploads (1600-2048px) — use these
+if you want the manual listing to match what's already live.">as listed</a>
+    </span>
+    {% endif %}
+  </div>
+  {% if item.photos_updated_at %}<p class="hint">🖼 Pictures last updated {{ time_ago(item.photos_updated_at) }}.</p>{% endif %}
+  <p class="autosave-note">Photo changes (upload, replace, reorder, delete) save automatically — you don't need to click “Save changes”.</p>
+  <div id="photo-grid">
+    {% include "partials/photo_grid.html" %}
+  </div>
+  <form hx-post="/items/{{ item.id }}/photos" hx-target="#photo-grid"
+        enctype="multipart/form-data" class="upload-form">
+    <input type="file" name="photos" accept="image/*" multiple required>
+    <label class="replace-toggle" title="Delete the current photos and use these instead">
+      <input type="checkbox" name="replace" value="1"> Replace all
+    </label>
+    <button type="submit">Upload</button>
+  </form>
+  {% if item.photos %}
+  <button hx-post="/items/{{ item.id }}/photos/clear" hx-target="#photo-grid"
+          hx-confirm="Delete all {{ item.photos|length }} photos on {{ item.sku }}?"
+          class="danger small">Delete all photos</button>
+  {% endif %}
+</section>
+
+<div class="lightbox" id="lightbox">
+  <button class="lb-close" id="lb-close" aria-label="Close">✕ Close</button>
+  <button class="lb-btn lb-prev" id="lb-prev" aria-label="Previous">‹</button>
+  <img id="lb-img" src="" alt="">
+  <button class="lb-btn lb-next" id="lb-next" aria-label="Next">›</button>
+  <div class="lb-count" id="lb-count"></div>
+</div>
+<script src="/static/photo-editor.js?v={{ static_version() }}"></script>
+<script src="/static/photo-shrink.js?v={{ static_version() }}"></script>
+<script>
+(function () {
+  // Shrink photos as soon as they're picked (before you tap Upload), so the
+  // htmx POST sends small files. Upload is disabled while shrinking so it can't
+  // send the originals mid-process. Same 1920px/high-quality path as quick-add,
+  // so eBay/Vinted still get the full 1600px image.
+  var form = document.querySelector('.upload-form');
+  if (!form || !window.CLShrink) return;
+  var fileIn = form.querySelector('input[type=file]'),
+      upBtn = form.querySelector('button[type=submit]'), busy = false;
+  if (!fileIn) return;
+  fileIn.addEventListener('change', function () {
+    if (busy || !fileIn.files || !fileIn.files.length) return;
+    busy = true;
+    var label = upBtn ? upBtn.textContent : '';
+    if (upBtn) { upBtn.disabled = true; upBtn.textContent = 'Optimising…'; }
+    CLShrink.shrinkFiles(fileIn.files).then(function (list) {
+      CLShrink.swapInto(fileIn, list);   // programmatic set does not re-fire change
+    }).catch(function () {}).then(function () {
+      busy = false;
+      if (upBtn) { upBtn.disabled = false; upBtn.textContent = label || 'Upload'; }
+    });
+  });
+})();
+</script>
+{% else %}
+<p class="hint">Save the item first, then add photos.</p>
+{% endif %}
+{% endblock %}

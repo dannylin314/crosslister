@@ -1,0 +1,148 @@
+# Behaviour config (secrets live in .env)
+
+ebay:
+  environment: production     # sandbox | production
+  marketplace_id: EBAY_GB
+  poll_interval_minutes: 5    # auto sale-detection via Fulfillment API (0=off)
+  # Business policy IDs; leave blank to auto-pick the first policy of each
+  # type found on the account (cached in data/ebay_policies.json).
+  fulfillment_policy_id: ""
+  payment_policy_id: ""
+  return_policy_id: ""
+  # Inventory location (created automatically on first publish if missing).
+  merchant_location_key: HOME
+  location:
+    postcode: "OX26 3ZD"      # real postcode (item location)
+    country: GB
+  # Promoted Listings: auto-add each published item to a COST_PER_SALE campaign
+  # at this ad rate. Requires reconnecting eBay once (adds the sell.marketing
+  # scope). Campaign is created + cached automatically in data/ebay_campaign.json.
+  promote: true
+  promote_ad_rate: 2.0        # percent
+  best_offer: true            # let buyers make offers
+
+vinted:
+  # KILL SWITCH: while today < this date, ALL Vinted activity is halted —
+  # sale-polls, imports, auto-relists, queued vinted-* jobs and any browser
+  # session. Set it during a suspension; blank/remove it to resume. Everything
+  # picks back up automatically on that date (no other edits needed).
+  # History: wrongly suspended to 16 Aug 2026; paused indefinitely 2026-08-08.
+  # RESUMED 2026-08-22 — blank means no pause, Vinted activity runs normally.
+  # To pause again, put a future date back here (e.g. "2026-12-31").
+  paused_until: "2026-09-15"   # paused 14 Sep (VPN on); lapses 15 Sep
+  # VPN KILL SWITCH: while true, the Vinted browser refuses to open unless the
+  # machine's traffic actually egresses through NordVPN (routing-table check).
+  # Fail-closed — VPN off, or a check that can't be confirmed, means no Vinted
+  # access at all. It was set while driving a friend's account that had to be
+  # VPN-only; that account was removed on 2026-08-22, so it's off again.
+  # Set true to require the VPN once more.
+  require_nordvpn: false
+  refuse_on_vpn: true         # The opposite guard: refuse to open Vinted while
+                              # traffic leaves through ANY VPN tunnel. These
+                              # accounts have only ever been driven from the
+                              # home connection, and appearing from a shared VPN
+                              # exit is what reads as evasion. Fail-closed: if
+                              # the egress can't be determined, Vinted is not
+                              # touched.
+  # MULTI-ACCOUNT: Vinted logins are now managed on the /accounts page, not
+  # here. Each account row owns its own Chrome profile folder under data/ (own
+  # cookies + fingerprint) and its own profile_url, and every listing records
+  # which account it lives on. The two settings below are only the SEED for the
+  # first account, read once on the first run after this upgrade — editing them
+  # afterwards changes nothing. Add/remove/rename accounts in the UI.
+  profile_dir: browser_profile
+  # Risk posture: browser is ALWAYS headed (visible), one task at a time,
+  # instant stop on CAPTCHA/logout. Keep these conservative.
+  max_actions_per_hour: 0     # browser tasks (publish/delist/sold-check runs).
+                              # Hard cap per rolling hour, shared across ALL
+                              # accounts (it guards the machine's footprint, not
+                              # one login). 0 = no cap; the queue gap below is
+                              # then the only pacing. Pairs with that gap:
+                              # Set a number here to cap it again.
+  min_action_delay_seconds: 5
+  max_action_delay_seconds: 18
+  auto_submit: true           # true = app clicks Upload for you (browser stays visible
+                              #        so you can watch/intervene). Set false to go back
+                              #        to assisted mode where YOU click Upload.
+  auto_relist: true           # true = when a multi-qty item sells a unit and stock
+                              #        remains, automatically republish it on Vinted (the
+                              #        browser opens by itself). Needs auto_submit: true.
+                              #        Set false to just get a "relist needed" ping instead.
+  relist_interval_minutes: 10 # how often the auto-relist sweep runs (opens the browser
+                              #        only when something is actually pending)
+  plan_daily_limit: 3         # "List next" on the /plan page: most listings it will
+                              # publish PER ACCOUNT PER DAY. Volume is what a
+                              # "commercial selling" restriction reads, so this is
+                              # deliberately low. 0 = no cap.
+  plan_daily_limit_sunday: 6  # Sundays carry the week's browsing, so the cap
+                              # lifts for the day. Blank/absent = use the
+                              # ordinary limit every day.
+  price_drop_window_start: 9  # Price drops notify everyone who favourited the
+  price_drop_window_end: 21   # item, so they land in someone's notifications.
+                              # Keep them to normal hours (local, 24h) — a
+                              # markdown at 3am is nobody's idea of a person
+                              # tidying their wardrobe. start == end = any time.
+  plan_window_start: 18       # the hours (local, 24h) the plan will publish in.
+  plan_window_end: 23         # 18-23 = six until eleven in the evening. Listings
+                              # appearing at 4am are an automation signature.
+                              # start == end means any time.
+  profile_url: "https://www.vinted.co.uk/member/00000000"
+                              # Seed only (see above) — the live value per account is
+                              # on /accounts. It MUST be that account's own wardrobe:
+                              # pointing it at a different account is what sent imports
+                              # at the wrong one. Blank = auto-detect from the header
+                              # avatar after logging in.
+  # Auto sale-detection: poll item pages over plain HTTP (no browser/login).
+  # 30 min + jitter. Plain-HTTP checks paced 2-4s apart; raise this again if a
+  # DataDome block recurs (one hit the home IP on 2026-07-08).
+  poll_interval_minutes: 30   # 0 = disabled
+  poll_jitter_minutes: 10     # random +/- minutes so polls aren't clockwork
+  # Auto wardrobe import: keeps the app in sync with Vinted (links published
+  # drafts, spots new/removed listings). Each run only detail-fetches new/thin
+  # items, so frequent runs stay well under Vinted's IP throttle. Skips a cycle
+  # if the hourly action limiter is full (it is off by default now) or a browser
+  # job is mid-run. 0 = off.
+  import_interval_minutes: 180
+
+queue:
+  # Background job queue runs one task at a time. The gap before each job is
+  # sized to that job's platform:
+  #  - Vinted actions drive a VISIBLE browser, so they keep a deliberate gap
+  #    (min/max below) to keep the footprint low and avoid throttling/bans.
+  #  - eBay is an official API (generous daily quota, no ban risk), so it only
+  #    waits ebay_interval_seconds — near-instant, so bulk eBay listing is fast.
+  # NOTE: vinted.max_actions_per_hour, when set, is the harder limit and binds
+  # FIRST — at 8/hour the queue does 8 browser tasks and then waits out the hour
+  # whatever this gap says. It is currently 0 (off), so this gap is the only
+  # thing pacing Vinted work: 30s apart, one at a time, all day.
+  min_interval_seconds: 900    # Vinted only — 15 minutes
+  max_interval_seconds: 1800   # Vinted only — 30 minutes. A real range, not
+                               # two equal numbers: identical bounds made the
+                               # random pick a constant, and listings landing
+                               # on an exact cadence is itself a signature.
+  ebay_interval_seconds: 1     # courtesy gap between eBay API jobs
+
+notifications:
+  console: true
+  telegram: false
+  discord: true   # posts sales/relist/cross-delist events to your Discord webhook
+                  # (URL is DISCORD_WEBHOOK_URL in .env)
+
+ai:
+  # Photo -> listing drafting. Two ways to use it (item page > "Generate from photo"):
+  #   1. FREE: paste the shown prompt + your photo into claude.ai (your Max plan),
+  #      paste the JSON reply back. No key, no cost. Always available.
+  #   2. ONE-CLICK: set ANTHROPIC_API_KEY in .env to enable the auto button (the
+  #      Anthropic API is billed separately from Max — a few pence per photo).
+  #   backend: auto (API key if set) | api | cli (agentic, unreliable — not advised)
+  backend: auto
+  cli_command: claude      # name/path of the Claude CLI (only for backend: cli)
+  model: claude-sonnet-5   # api model. Cheaper option: claude-haiku-4-5-20251001
+                           # (~4x cheaper, still good at clothing ID; less sharp on brands)
+  max_photos: 4            # photos sent to the AI per item (cost scales with this;
+                           # photos are auto-shrunk to ~1024px before sending)
+
+photos:
+  max_per_item: 20
+  processed_max_edge_px: 1600
+  jpeg_quality: 92

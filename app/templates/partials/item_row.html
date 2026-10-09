@@ -1,0 +1,102 @@
+<tr id="item-{{ item.id }}">
+  <td class="sel-cell" data-label="">
+    <input type="checkbox" class="row-select" value="{{ item.id }}"
+           title="Select for bulk action">
+  </td>
+  <td class="verify-cell" data-label="Have it">
+    <input class="verify-cb" type="checkbox" {% if item.verified %}checked{% endif %}
+           title="Tick when you've confirmed you physically have this item"
+           hx-post="/items/{{ item.id }}/verified"
+           hx-vals='js:{verified: event.target.checked}'
+           hx-swap="none">
+  </td>
+  <td class="thumb-cell" data-label="">
+    <span class="thumb-link">
+    {% if item.cover_photo %}
+      <img class="thumb" src="/photos/{{ item.sku }}/{{ item.cover_photo.filename }}" alt=""
+           title="Click to enlarge">
+    {% else %}
+      <a href="/items/{{ item.id }}"><span class="thumb placeholder"></span></a>
+    {% endif %}
+    {% if item.photos and item.photos_replaced %}
+      <span class="photo-flag done" title="Own photos added">✓</span>
+    {% endif %}
+    </span>
+  </td>
+  <td class="mono sku-cell" data-label="SKU">
+    <div class="sku-wrap">
+      <form onsubmit="return false" class="sku-form">
+        <input type="text" name="custom_sku" value="{{ item.custom_sku }}" maxlength="60"
+               placeholder="—" title="Your SKU — Enter to save"
+               hx-post="/items/{{ item.id }}/custom_sku" hx-swap="none"
+               hx-trigger="blur changed, keyup[key=='Enter']">
+      </form>
+      <span class="hint int-sku" title="Internal code">{{ item.sku }}</span>
+    </div>
+  </td>
+  <td class="title-cell" data-label="Title"><a href="/items/{{ item.id }}">{{ item.title }}</a>{% if item.takedown_reason %} <span class="badge badge-flagged" title="{{ item.takedown_reason }}">⚠ removed</span>{% endif %}</td>
+  <td data-label="Status"><span class="badge badge-{{ item.status.value }}">{{ item.status.value }}</span></td>
+  {% include "partials/price_cell.html" %}
+  <td class="cost-cell" data-label="Cost">
+    <form onsubmit="return false" class="cost-form">
+      <input type="number" step="0.01" min="0" name="cost" inputmode="decimal"
+             value="{{ '%.2f'|format(item.cost) if item.cost is not none else '' }}"
+             placeholder="—" title="What you paid for it — autosaves"
+             hx-post="/items/{{ item.id }}/cost" hx-swap="none"
+             hx-trigger="change, keyup[key=='Enter']">
+    </form>
+  </td>
+  <td class="stock-cell" data-label="Stock">
+    <form onsubmit="return false" class="stock-form">
+      <input type="number" name="quantity" min="0" value="{{ item.quantity }}"
+             title="Total stock — autosaves"
+             hx-post="/items/{{ item.id }}/quantity" hx-swap="none"
+             hx-trigger="change, keyup[key=='Enter']">
+      {% if item.quantity_sold %}<span class="hint">{{ item.remaining }} left</span>{% endif %}
+    </form>
+  </td>
+  <td data-label="Days">{{ item.days_listed if item.days_listed is not none else "—" }}</td>
+  {% set eb = item.active_listing(Platform.EBAY) %}
+  {% set vt = item.active_listing(Platform.VINTED) %}
+  {% set qa = queued_actions(item.id) %}
+  <td data-label="eBay">{% if eb %}<a class="badge badge-listed" href="{{ eb.url }}" target="_blank">listed</a>{% elif "ebay-list" in qa %}<a class="badge badge-queued" href="/queue" title="In the job queue">queued</a>{% elif item.status.value != "sold" and item.photos %}<span class="list-actions"><button class="list-btn" hx-post="/queue/add" hx-vals='{"item_id": {{ item.id }}, "action": "ebay-list"}' hx-target="closest .list-actions" hx-swap="outerHTML" title="Queue: publish to eBay">+ list</button></span>{% else %}<span class="hint">—</span>{% endif %}</td>
+  {% set vt_draft = item.draft_listing(Platform.VINTED) %}
+{% set vt_target = vinted_target_account(item.id) %}
+  <td data-label="Vinted">{% if vt and item.in_review %}<a class="badge badge-review" href="{{ vt.url }}" target="_blank" title="Vinted is checking this before it goes live">⏳ review</a>{% for acc in item.vinted_accounts %}<span class="acct-chip" title="On the {{ acc.label }} account">{{ acc.label }}</span>{% endfor %}{% elif vt %}<span class="list-actions"><a class="badge badge-listed" href="{{ vt.url }}" target="_blank">listed</a>{% for acc in item.vinted_accounts %}<span class="acct-chip" title="Live on the {{ acc.label }} account">{{ acc.label }}</span>{% endfor %}{% if "vinted-relist" in qa %}<a class="badge badge-queued" href="/queue" title="Relist queued">relisting</a>{% else %}<button class="list-btn{% if item.relist_due %} due{% endif %}" hx-post="/queue/add" hx-vals='{"item_id": {{ item.id }}, "action": "vinted-relist"}' hx-target="closest .list-actions" hx-swap="outerHTML" title="{% if item.relist_due %}Price dropped 7+ days ago, still unsold — delete it, refresh the photos and save a new draft at the dropped price{% else %}Delete the live listing, refresh the photos (metadata stripped, slight crop) and save a new Vinted draft for you to publish{% endif %}">↻ relist{% if item.relist_due %} · due{% endif %}</button>{% endif %}</span>{% elif "vinted-list" in qa or "vinted-draft" in qa %}<a class="badge badge-queued" href="/queue" title="In the job queue">queued</a>{% elif vt_draft %}<span class="badge badge-draft" title="Saved as a Vinted draft — finish it in Vinted → Drafts">draft</span>{% elif item.status.value != "sold" and item.photos %}<span class="list-actions"><button class="list-btn" hx-post="/queue/add" hx-vals='{"item_id": {{ item.id }}, "action": "vinted-list"}' hx-target="closest .list-actions" hx-swap="outerHTML" title="Queue: list on Vinted{% if vt_target %} — posts to {{ vt_target }}{% endif %}">+ list</button><button class="list-btn draft" hx-post="/queue/add" hx-vals='{"item_id": {{ item.id }}, "action": "vinted-draft"}' hx-target="closest .list-actions" hx-swap="outerHTML" title="Queue: Vinted draft{% if vt_target %} — posts to {{ vt_target }}{% endif %}">+ draft</button>{% if vt_target and vinted_account_options()|length > 1 %}<span class="acct-chip dim" title="These buttons post to {{ vt_target }} (this item's account, or your default). Use the item page or the bulk bar to pick another.">{{ vt_target }}</span>{% endif %}</span>{% else %}<span class="hint">—</span>{% endif %}{% if item.hidden %} <span class="badge badge-hidden" title="Hidden on Vinted">hidden</span>{% endif %}</td>
+  <td class="row-actions" data-label="Actions">
+    <div class="actions-wrap">
+    {% if item.status.value in ("unlisted", "draft", "delisted") %}
+    <button hx-post="/items/{{ item.id }}/status" hx-vals='{"status": "listed"}'
+            hx-target="#item-{{ item.id }}" hx-swap="outerHTML">Mark listed</button>
+    {% endif %}
+    {% if item.status.value == "listed" %}
+    <button hx-post="/items/{{ item.id }}/status" hx-vals='{"status": "delisted"}'
+            hx-target="#item-{{ item.id }}" hx-swap="outerHTML">Delist</button>
+    {% endif %}
+    {% if item.status.value != "sold" %}
+    <button hx-post="/items/{{ item.id }}/status" hx-vals='{"status": "sold"}'
+            hx-target="#item-{{ item.id }}" hx-swap="outerHTML"
+            hx-confirm="Mark {{ item.sku }} as sold?">Mark sold</button>
+    {% endif %}
+    {% if item.status.value == "sold" %}
+    <button hx-post="/items/{{ item.id }}/status" hx-vals='{"status": "listed"}'
+            hx-target="#item-{{ item.id }}" hx-swap="outerHTML"
+            hx-confirm="Relist {{ item.sku }}? (marks it listed again locally)">Relist</button>
+    {% endif %}
+    {% if item.photos %}
+    <a class="row-dl" href="/items/{{ item.id }}/photos.zip"
+       title="Download all {{ item.photos|length }} photo(s) as a zip, full size (as uploaded), metadata stripped — for listing this by hand"
+       download>⤓ photos</a>
+    {% endif %}
+    {% if item.on_platform %}
+    <button class="danger" disabled
+            title="Still live on a platform — delist it (or mark it sold) first">Delete</button>
+    {% else %}
+    <button class="danger" hx-post="/items/{{ item.id }}/delete"
+            hx-target="#item-{{ item.id }}" hx-swap="outerHTML"
+            hx-confirm="Delete {{ item.sku }} — {{ item.title }} — and its photos? This cannot be undone."
+            title="Delete this item and its photos for good">Delete</button>
+    {% endif %}
+    </div>
+  </td>
+</tr>

@@ -1,0 +1,13 @@
+{# Editable price cell. A £0 price is flagged with an amber box (no extra text
+   line, so setting a price doesn't change the row height). Swaps just this cell
+   on edit — nothing else in the row moves. #}
+<td class="price-cell{% if item.price <= 0 %} zero{% endif %}" data-label="Price"
+    title="{% if item.price <= 0 %}£0 — eBay & Vinted reject a £0 listing; set a price before listing{% else %}Sale price — autosaves{% endif %}">
+  <form onsubmit="return false" class="price-form">
+    <input type="number" step="0.01" min="0" name="price" inputmode="decimal"
+           value="{{ '%.2f'|format(item.price) }}"
+           aria-label="Price"
+           hx-post="/items/{{ item.id }}/price" hx-swap="none"
+           hx-trigger="change, keyup[key=='Enter']">
+  </form>
+</td>

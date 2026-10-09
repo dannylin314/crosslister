@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}Listing plan — CrossLister{% endblock %}
+{% block content %}
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+
+<div class="page-head">
+  <h1>Listing plan</h1>
+  <div class="head-actions">
+    <form method="post" action="/plan/list-next" style="display:inline"
+          onsubmit="return confirm('Hand the next items on each account to the job queue?')">
+      <select name="count" title="Per account">
+        <option value="1">1 each</option>
+        <option value="2">2 each</option>
+        <option value="3" selected>3 each</option>
+      </select>
+      <button type="submit" class="primary"
+              title="Start the next items from each account's plan, in order{% if not in_window %} — outside {{ window }} they wait for the window to open{% endif %}">
+        List next</button>
+      <button type="submit" name="now" value="1"
+              title="Go straight away whatever the hour. The {{ limit }}-a-day cap still applies.">
+        List now{% if not in_window %} (ignore {{ window }}){% endif %}</button>
+    </form>
+    <form method="post" action="/plan/optimise" style="display:inline">
+      <button type="submit" title="Move as few queued items as possible to even the mix">
+        Optimise balance</button>
+    </form>
+    <form method="post" action="/plan/rebalance" style="display:inline">
+      <button type="submit" title="Re-spread everything queued from scratch">
+        Rebalance all</button>
+    </form>
+    <form method="post" action="/plan/clear" style="display:inline"
+          onsubmit="return confirm('Clear the whole plan?')">
+      <button type="submit" class="danger">Clear all</button>
+    </form>
+  </div>
+</div>
+
+<p class="hint">
+  {% if limit %}Up to <strong>{{ limit }} per account per day</strong>{% else %}No daily cap{% endif %},
+  published <strong>{{ window }}</strong>.
+  {% if in_window %}It's listing time now, so <strong>List next</strong> starts
+  straight away.{% else %}It isn't listing time now — <strong>List next</strong>
+  still works, and what you pick starts by itself when the window opens.{% endif %}
+  Nothing goes out that you didn't press for.
+</p>
+
+<p class="hint">What gets listed next, and where. Items are spread so both
+  accounts hold a similar mix of <strong>brand-new and used</strong> stock, and
+  each account's order avoids two new items — or two of the same brand — going
+  out back to back.</p>
+
+{% if advice.score %}
+<p class="warnings">The live wardrobes are <strong>{{ advice.score }} items
+  apart</strong> on new-versus-used.
+  {% if advice.moves %}Optimising the queue moves {{ advice.moves }} item(s)
+  toward evening that out.{% else %}The queue can't fix it on its own — list
+  the under-represented kind on the lighter account.{% endif %}</p>
+{% endif %}
+
+<div class="lanes">
+  {% for lane in lanes %}
+  <section class="lane">
+    <h2>{{ lane.account.label }}</h2>
+    <div class="strip-lite">
+      <span><strong>{{ lane.live.total }}</strong> live now</span>
+      <span><strong>{{ lane.live.new }}</strong> new</span>
+      <span><strong>{{ lane.live.used }}</strong> used</span>
+    </div>
+    <div class="strip-lite">
+      <span><strong>{{ lane.entries|length }}</strong> queued</span>
+      <span><strong>{{ lane.new }}</strong> new</span>
+      <span><strong>{{ lane.used }}</strong> used</span>
+    </div>
+    {% if limit %}
+    <p class="hint">Today: <strong>{{ lane.today }}</strong> of {{ limit }} listed
+      — {% if lane.left %}{{ lane.left }} left{% else %}<strong>done for today</strong>{% endif %}.</p>
+    {% endif %}
+    {% if lane.waiting %}
+    <p class="flash-ok"><strong>{{ lane.waiting|length }}</strong> waiting for
+      {{ window }}, and will start then:
+      {% for entry in lane.waiting %}<span class="pill">{{ entry.item.sku }}</span>
+      {% endfor %}
+      <form method="post" action="/plan/unwait" style="display:inline">
+        <button type="submit" class="clear-link"
+                title="Put them back in the plan, unstarted">cancel</button>
+      </form>
+    </p>
+    {% endif %}
+
+    {% if advice.brands.get(lane.account.id) %}
+      {% set top = advice.brands[lane.account.id] %}
+      {% if top[1] * 2 >= top[2] %}
+      <p class="warnings">{{ top[1] }} of {{ top[2] }} live are
+        <strong>{{ top[0]|title }}</strong> — that reads as a brand reseller.</p>
+      {% endif %}
+    {% endif %}
+
+    {% if lane.live.brands %}
+    <p class="hint">Live by brand:
+      {% for brand, count in lane.live.brands %}<span class="pill">{{ brand }}
+        {{ count }}</span>{% if not loop.last %} {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+
+    {% if lane.warnings %}
+    <p class="warnings" title="Not enough variety left in the queue to avoid these">
+      {% for warning in lane.warnings %}{{ warning }}<br>{% endfor %}
+    </p>
+    {% endif %}
+
+    {% if lane.entries %}
+    <table class="items">
+      <thead>
+        <tr><th class="num">#</th><th>Item</th><th>Brand</th><th>Condition</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for entry in lane.entries %}
+        <tr>
+          <td class="num">{{ loop.index }}</td>
+          <td>
+            <a href="/items/{{ entry.item.id }}">{{ entry.item.title[:58] }}</a>
+            <span class="muted">{{ entry.item.sku }}</span>
+          </td>
+          <td>{{ entry.item.brand or "—" }}</td>
+          <td>
+            {% if is_new(entry.item) %}<span class="pill pill-new">new</span>
+            {% else %}<span class="pill">used</span>{% endif %}
+          </td>
+          <td class="row-actions">
+            {% for other in lanes %}
+              {% if other.account.id != lane.account.id %}
+              <form method="post" action="/plan/move" style="display:inline">
+                <input type="hidden" name="entry_id" value="{{ entry.id }}">
+                <input type="hidden" name="account_id" value="{{ other.account.id }}">
+                <button type="submit" title="Move to {{ other.account.label }}">→</button>
+              </form>
+              {% endif %}
+            {% endfor %}
+            <form method="post" action="/plan/remove" style="display:inline">
+              <input type="hidden" name="entry_id" value="{{ entry.id }}">
+              <button type="submit" title="Take out of the plan">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="hint">Nothing queued on this account yet.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<h2>Add stock to the plan</h2>
+{% if available %}
+<form method="post" action="/plan/add">
+  <p class="hint">{{ available|length }} of your {{ ready_total }}
+    <strong>ready to list</strong> item(s) aren't queued yet. Mark more as ready
+    from <a href="/">Inventory</a> — select them and press “Ready to list”.</p>
+  <div class="table-scroll" style="max-height:22rem">
+    <table class="items plan-pick">
+      <thead>
+        <tr><th class="sel-cell"><input type="checkbox" id="plan-select-all"
+              title="Select all shown"></th>
+          <th>Item</th><th>Brand</th><th>Condition</th></tr>
+      </thead>
+      <tbody>
+        {% for item in available %}
+        <tr>
+          <td class="sel-cell"><input type="checkbox" class="plan-select" name="item_ids" value="{{ item.id }}"></td>
+          <td>{{ item.title[:64] }} <span class="muted">{{ item.sku }}</span></td>
+          <td>{{ item.brand or "—" }}</td>
+          <td>
+            {% if is_new(item) %}<span class="pill pill-new">new</span>
+            {% else %}<span class="pill">used</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="head-actions">
+    <button type="button" id="plan-pick-all" class="clear-link">Select all</button>
+    <button type="button" id="plan-pick-none" class="clear-link">Clear</button>
+    <span id="plan-count" class="muted">0 selected</span>
+    <select name="account_id">
+      <option value="0">Balance across accounts</option>
+      {% for lane in lanes %}
+      <option value="{{ lane.account.id }}">Put on {{ lane.account.label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" id="plan-add">Add to plan</button>
+  </div>
+</form>
+{% else %}
+<p class="hint">
+  {% if ready_total %}Everything marked ready to list is already in the plan.
+  {% else %}Nothing is marked <strong>ready to list</strong> yet. Go to
+  <a href="/">Inventory</a>, select the items whose photos, price and
+  description are finished, and press “Ready to list” — the plan draws only
+  from those.{% endif %}
+</p>
+{% endif %}
+
+<script>
+// ---- picking stock in bulk ----
+// Queueing a batch meant ticking thirty boxes one at a time, which is what the
+// "balance across accounts" option is for. Same selection behaviour as
+// Inventory: a header box for all of them, click anywhere on a row, and
+// shift-click for a run.
+(function () {
+  var selectAll = document.getElementById('plan-select-all');
+  if (!selectAll) return;  // nothing left to add — the table isn't rendered
+  var countEl = document.getElementById('plan-count');
+  var addButton = document.getElementById('plan-add');
+  function boxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.plan-select'));
+  }
+  function selected() {
+    return boxes().filter(function (b) { return b.checked; });
+  }
+  function refresh() {
+    var all = boxes(), n = selected().length;
+    countEl.textContent = n + ' selected';
+    selectAll.checked = all.length > 0 && n === all.length;
+    selectAll.indeterminate = n > 0 && n < all.length;
+    addButton.disabled = n === 0;
+    all.forEach(function (b) {
+      var row = b.closest('tr');
+      if (row) row.classList.toggle('row-selected', b.checked);
+    });
+  }
+  function setAll(value) {
+    boxes().forEach(function (b) { b.checked = value; });
+    refresh();
+  }
+  selectAll.addEventListener('change', function () { setAll(selectAll.checked); });
+  document.getElementById('plan-pick-all').addEventListener('click', function () {
+    setAll(true);
+  });
+  document.getElementById('plan-pick-none').addEventListener('click', function () {
+    setAll(false);
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.classList.contains('plan-select')) refresh();
+  });
+  // Click the row, not the 13px checkbox.
+  var lastIndex = null;
+  document.addEventListener('click', function (e) {
+    var row = e.target.closest('.plan-pick tbody tr');
+    if (!row) return;
+    if (e.target.closest('a, button, input, select, textarea, label')) return;
+    var box = row.querySelector('.plan-select');
+    if (!box) return;
+    var all = boxes(), index = all.indexOf(box);
+    box.checked = !box.checked;
+    // Shift-click extends from the last row clicked, so a run of items is two
+    // clicks rather than forty.
+    if (e.shiftKey && lastIndex !== null && index > -1) {
+      var from = Math.min(lastIndex, index), to = Math.max(lastIndex, index);
+      for (var i = from; i <= to; i++) all[i].checked = box.checked;
+    }
+    lastIndex = index;
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    refresh();
+  });
+  refresh();
+})();
+</script>
+{% endblock %}

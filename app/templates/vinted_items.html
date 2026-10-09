@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}Vinted items — CrossLister{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Vinted items</h1>
+  <div class="head-actions">
+    {% if relist_pending %}
+    <form method="post" action="/vinted/relist-now">
+      <button type="submit" title="Republish items that sold a unit but still have stock">Relist {{ relist_pending }} now</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/vinted/check-sales-fast">
+      <button type="submit" title="Re-reads each live item page for sold status and
+the 'Uploaded' date Vinted shows, so the Days column matches Vinted">
+        Refresh sold + days listed</button>
+    </form>
+    {% set vinted_accounts = vinted_account_options() %}
+    <form method="post" action="/vinted/import">
+      {% if vinted_accounts|length > 1 %}
+      <select name="account_id" title="Which account's wardrobe to import">
+        {% for aid, label in vinted_accounts %}<option value="{{ aid }}">{{ label }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit" class="primary">Import / refresh from Vinted</button>
+    </form>
+  </div>
+</div>
+
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+<p class="hint">Last task{% if state.task %} ({{ state.task }}){% endif %}:
+  {{ state.message }} <a href="/vinted/items">refresh</a></p>
+
+<form class="toolbar" method="get" action="/vinted/items">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search title, brand, colour, material…">
+  <select name="status" onchange="this.form.submit()">
+    <option value="">All</option>
+    {% for s in statuses %}
+    <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s|capitalize }}</option>
+    {% endfor %}
+  </select>
+  <select name="sort" onchange="this.form.submit()">
+    {% for value, label in sort_options %}
+    <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Search</button>
+  {% if q or status %}<a class="clear-link" href="/vinted/items">Clear</a>{% endif %}
+</form>
+
+{% if rows %}
+<form id="batch-form" method="post" action="/vinted/batch" class="toolbar batch-bar">
+  <strong>Batch:</strong>
+  <label class="hint"><input type="checkbox" id="batch-all"> select all</label>
+  <select name="action" id="batch-action">
+    <option value="crosslist-ebay">Crosslist to eBay</option>
+    <option value="refresh">Refresh from Vinted</option>
+    <option value="relist">Relist on Vinted (queued)</option>
+    <option value="vinted-update">Update listing (title, description, price)</option>
+    <option value="price-drop-5">Drop price 5%</option>
+    <option value="price-drop-10">Drop price 10%</option>
+    <option value="price-drop-custom">Drop price by…</option>
+  </select>
+  <input type="hidden" name="percent" id="batch-percent">
+  <input type="hidden" name="next" value="/vinted/items">
+  <button type="submit" class="primary">Run on selected</button>
+  <span class="hint" id="batch-count">0 selected</span>
+</form>
+<p class="hint">{{ shown }} of {{ total }} Vinted items{% if q %} matching “{{ q }}”{% endif %}</p>
+<div class="vgrid">
+  {% for row in rows %}
+  <div class="vcard" data-photos='[{% for p in row.item.photos %}"/photos/{{ row.item.sku }}/{{ p.filename }}"{% if not loop.last %},{% endif %}{% endfor %}]'>
+    <input class="batch-cb" type="checkbox" name="item_ids" value="{{ row.item.id }}"
+           form="batch-form" aria-label="Select {{ row.item.sku }}">
+    {% if row.item.cover_photo %}
+      <img class="gallery-open" src="/photos/{{ row.item.sku }}/{{ row.item.cover_photo.filename }}"
+           alt="" title="Click to view all photos">
+    {% else %}
+      <div class="vcard-noimg">no photo</div>
+    {% endif %}
+    <div class="vcard-body">
+      <a class="vcard-title" href="/items/{{ row.item.id }}">{{ row.item.title }}</a>
+      {% if row.item.category %}
+      <div class="hint" style="font-size:0.75rem">{{ row.item.category }}</div>
+      {% endif %}
+      <div class="vcard-meta">
+        £{{ "%.2f"|format(row.item.price) }}
+        {% if row.listing.status.value == 'active' and row.item.in_review %}
+        <span class="badge badge-review" title="Vinted is checking this before it goes live">⏳ in review</span>
+        {% else %}
+        <span class="badge badge-{{ 'listed' if row.listing.status.value == 'active' else ('sold' if row.listing.status.value == 'sold' else 'delisted') }}">
+          {{ row.listing.status.value }}</span>
+        {% endif %}
+        {% if row.has_active_ebay %}<span class="badge badge-platform">ebay</span>{% endif %}
+        {% if row.listing.account %}<span class="acct-chip" title="On the {{ row.listing.account.label }} account">{{ row.listing.account.label }}</span>{% endif %}
+      </div>
+      <div class="vcard-actions">
+        {% if row.listing.status.value != "active" %}
+        <form method="post" action="/vinted/items/{{ row.item.id }}/relist">
+          <button type="submit">Relist on Vinted</button>
+        </form>
+        {% endif %}
+        {% if not row.has_active_ebay %}
+        <form method="post" action="/vinted/items/{{ row.item.id }}/crosslist-ebay">
+          <button type="submit">Crosslist to eBay</button>
+        </form>
+        {% endif %}
+        {% if row.listing.url %}
+        <form method="post" action="/vinted/items/{{ row.item.id }}/refresh"
+              title="Re-fetch photos & details from the Vinted page">
+          <button type="submit">Refresh</button>
+        </form>
+        <a href="{{ row.listing.url }}" target="_blank"><button type="button">View</button></a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif total %}
+<p class="empty">No Vinted items match. <a href="/vinted/items">Clear filters</a>.</p>
+{% else %}
+<p class="empty">Nothing imported yet. Click <strong>Import / refresh from Vinted</strong> —
+a browser window opens, scrolls through your wardrobe (including sold items), and pulls
+everything in here.</p>
+{% endif %}
+
+<div class="lightbox" id="lightbox">
+  <button class="lb-close" id="lb-close" aria-label="Close">✕ Close</button>
+  <button class="lb-btn lb-prev" id="lb-prev" aria-label="Previous">‹</button>
+  <img id="lb-img" src="" alt="">
+  <button class="lb-btn lb-next" id="lb-next" aria-label="Next">›</button>
+  <div class="lb-count" id="lb-count"></div>
+</div>
+
+<script>
+(function () {
+  var cbs = function () { return Array.from(document.querySelectorAll('.batch-cb')); };
+  var count = document.getElementById('batch-count');
+  function sync(cb) {
+    var card = cb.closest('.vcard');
+    if (card) card.classList.toggle('selected', cb.checked);
+  }
+  function update() {
+    cbs().forEach(sync);
+    var n = cbs().filter(function (c) { return c.checked; }).length;
+    if (count) count.textContent = n + ' selected';
+  }
+  var all = document.getElementById('batch-all');
+  if (all) all.addEventListener('change', function () {
+    cbs().forEach(function (c) { c.checked = all.checked; });
+    update();
+  });
+  cbs().forEach(function (c) { c.addEventListener('change', update); });
+
+  // Photo lightbox with prev/next.
+  var lb = document.getElementById('lightbox'),
+      lbImg = document.getElementById('lb-img'),
+      lbCount = document.getElementById('lb-count');
+  var photos = [], idx = 0;
+  function show(i) {
+    if (!photos.length) return;
+    idx = (i + photos.length) % photos.length;
+    lbImg.src = photos[idx];
+    lbCount.textContent = (idx + 1) + ' / ' + photos.length;
+  }
+  function openGallery(card, startSrc) {
+    try { photos = JSON.parse(card.getAttribute('data-photos') || '[]'); }
+    catch (e) { photos = []; }
+    if (!photos.length) return;
+    var start = photos.indexOf(startSrc);
+    show(start >= 0 ? start : 0);
+    lb.classList.add('open');
+  }
+  function closeGallery() { lb.classList.remove('open'); }
+  document.getElementById('lb-close').addEventListener('click', closeGallery);
+  document.getElementById('lb-prev').addEventListener('click', function (e) { e.stopPropagation(); show(idx - 1); });
+  document.getElementById('lb-next').addEventListener('click', function (e) { e.stopPropagation(); show(idx + 1); });
+  lb.addEventListener('click', function (e) { if (e.target === lb) closeGallery(); });
+  document.addEventListener('keydown', function (e) {
+    if (!lb.classList.contains('open')) return;
+    if (e.key === 'Escape') closeGallery();
+    else if (e.key === 'ArrowLeft') show(idx - 1);
+    else if (e.key === 'ArrowRight') show(idx + 1);
+  });
+
+  // Click a card's image -> open the gallery. Click elsewhere on the card ->
+  // toggle selection (but not on links/buttons/inputs).
+  document.querySelectorAll('.vcard').forEach(function (card) {
+    card.addEventListener('click', function (e) {
+      var img = e.target.closest('img.gallery-open');
+      if (img) { e.stopPropagation(); openGallery(card, img.getAttribute('src')); return; }
+      if (e.target.closest('a, button, input, label, form')) return;
+      var cb = card.querySelector('.batch-cb');
+      if (cb) { cb.checked = !cb.checked; update(); }
+    });
+  });
+
+  var form = document.getElementById('batch-form');
+  if (form) form.addEventListener('submit', function (e) {
+    if (!cbs().some(function (c) { return c.checked; })) {
+      e.preventDefault(); alert('Select at least one item first.'); return;
+    }
+    // Price drops and listing updates aren't /vinted/batch actions: the first
+    // rewrites the stored price and queues the Vinted edit, the second queues
+    // a job. Point the form at the right endpoint.
+    var action = document.getElementById('batch-action').value;
+    var n = cbs().filter(function (c) { return c.checked; }).length;
+    if (action.indexOf('price-drop') === 0) {
+      var percent = action.split('-')[2];
+      if (percent === 'custom') {
+        percent = prompt('Drop the Vinted price by what percentage?', '15');
+        if (percent === null || !percent.trim()) { e.preventDefault(); return; }
+      }
+      if (!confirm('Drop the price of ' + n + ' item(s) by ' + percent + '%?\n\n'
+                   + 'The stored price changes now; each live listing is updated '
+                   + 'by a queued browser job.')) { e.preventDefault(); return; }
+      document.getElementById('batch-percent').value = percent;
+      form.action = '/vinted/price-drop';
+    } else if (action === 'vinted-update') {
+      if (!confirm('Push the stored title, description and price to ' + n
+                   + ' live listing(s)?')) { e.preventDefault(); return; }
+      form.action = '/queue/add-bulk';
+    } else {
+      form.action = '/vinted/batch';
+    }
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2563eb">
+  <title>{% block title %}CrossLister{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css?v={{ static_version() }}">
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+</head>
+<body>
+  {% set path = request.url.path %}
+  {% macro navlink(href, label, exact=false) -%}
+    <a href="{{ href }}" class="{% if (exact and path == href) or (not exact and path.startswith(href) and href != '/') %}active{% endif %}">{{ label }}</a>
+  {%- endmacro %}
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">📦</span> CrossLister</a>
+    <input type="checkbox" id="nav-toggle" class="nav-toggle" hidden>
+    <label for="nav-toggle" class="nav-burger" aria-label="Toggle menu">
+      <span></span><span></span><span></span>
+    </label>
+    <nav class="nav-links">
+      {{ navlink('/', 'Inventory', exact=true) }}
+      {{ navlink('/analytics', 'Analytics') }}
+      {{ navlink('/queue', 'Queue') }}
+      {{ navlink('/items/quick', 'Add item') }}
+      {{ navlink('/activity', 'Activity') }}
+      {{ navlink('/vinted/items', 'Vinted items') }}
+      {{ navlink('/ebay/items', 'eBay items') }}
+      {{ navlink('/vinted/price-drop/stale', 'Markdowns') }}
+      {{ navlink('/plan', 'Plan') }}
+      {{ navlink('/lots', 'Lots') }}
+      {{ navlink('/accounts', 'Accounts') }}
+    </nav>
+  </header>
+  <main class="{% block main_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

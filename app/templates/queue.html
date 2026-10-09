@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Queue — CrossLister{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Job queue</h1>
+  {% if active %}
+  <form method="post" action="/queue/clear" onsubmit="return confirm('Clear all queued jobs?');">
+    <button class="danger">Clear queued</button>
+  </form>
+  {% endif %}
+</div>
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+<p class="hint">Jobs run one at a time in the background with a random gap between each.
+  Add items from the inventory (the eBay/Vinted <strong>+ list</strong> / <strong>+ draft</strong> buttons queue here).</p>
+
+{% if active %}
+<h2>Queued &amp; running ({{ active|length }})</h2>
+<table class="items">
+  <thead><tr><th>Item</th><th>Action</th><th>Account</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+    {% for job in active %}
+    <tr>
+      <td class="title-cell"><a href="/items/{{ job.item_id }}">{{ job.item.title if job.item else job.item_id }}</a></td>
+      <td>{{ labels.get(job.action, job.action) }}</td>
+      <td>{% if job.account %}<span class="acct-chip">{{ job.account.label }}</span>
+          {% elif job.action.startswith("vinted") %}<span class="hint" title="Resolved when it runs: the item's own account, else the default">default</span>
+          {% else %}<span class="hint">—</span>{% endif %}</td>
+      <td>{% if job.status == "running" %}<span class="badge badge-review">⏳ running</span>{% else %}<span class="badge badge-draft">queued</span>{% endif %}</td>
+      <td>{% if job.status == "queued" %}<form method="post" action="/queue/{{ job.id }}/cancel" class="list-form"><button class="list-btn" title="Remove from queue">✕</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Nothing queued.</p>
+{% endif %}
+
+{% if done %}
+<h2 style="margin-top:1.5rem">Recently finished</h2>
+<table class="items">
+  <thead><tr><th>Item</th><th>Action</th><th>Account</th><th>Result</th></tr></thead>
+  <tbody>
+    {% for job in done %}
+    <tr>
+      <td class="title-cell"><a href="/items/{{ job.item_id }}">{{ job.item.title if job.item else job.item_id }}</a></td>
+      <td>{{ labels.get(job.action, job.action) }}</td>
+      <td>{% if job.account %}<span class="acct-chip">{{ job.account.label }}</span>
+          {% else %}<span class="hint">—</span>{% endif %}</td>
+      <td>{% if job.status == "failed" %}<span class="badge badge-sold">failed</span> {% endif %}{{ job.result }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<script>
+// auto-refresh while jobs are active so progress shows
+{% if active %}setTimeout(function () { location.reload(); }, 15000);{% endif %}
+</script>
+{% endblock %}

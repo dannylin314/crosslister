@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Mark down stale listings — CrossLister{% endblock %}
+{% block content %}
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+
+<div class="page-head">
+  <h1>Mark down stale listings</h1>
+</div>
+
+<p class="hint">
+  Live Vinted listings <strong>{{ days }}+ days old</strong> that haven't been
+  cut in the last {{ recut_days }} days. A price drop notifies everyone who
+  favourited the item, which is the free half of getting seen again — so these
+  go out <strong>{{ window }}</strong>, not overnight.
+  {% if not in_window %}It isn't that time now, so the queue holds them until it
+  is.{% else %}It's within those hours, so they start straight away.{% endif %}
+</p>
+
+<form method="get" action="/vinted/price-drop/stale" class="head-actions">
+  <label>Drop by
+    <select name="percent" onchange="this.form.submit()">
+      {% for option in [5, 10, 15, 20] %}
+      <option value="{{ option }}" {% if percent == option %}selected{% endif %}>{{ option }}%</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Older than
+    <select name="days" onchange="this.form.submit()">
+      {% for option in [7, 14, 21, 30] %}
+      <option value="{{ option }}" {% if days == option %}selected{% endif %}>{{ option }} days</option>
+      {% endfor %}
+    </select>
+  </label>
+</form>
+
+{% if rows %}
+<div class="strip-lite">
+  <span><strong>{{ rows|length }}</strong> listing(s)</span>
+  <span>£{{ "%.2f"|format(total_was) }} → <strong>£{{ "%.2f"|format(total_now) }}</strong></span>
+  <span>£{{ "%.2f"|format(total_was - total_now) }} off the asking total</span>
+</div>
+
+<div class="table-scroll" style="max-height:26rem">
+  <table class="items">
+    <thead>
+      <tr><th>Days live</th><th>Item</th><th>Account</th><th>Now</th><th>After</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="num">{{ row.days }}</td>
+        <td>
+          <a href="/items/{{ row.item.id }}">{{ row.item.title[:52] }}</a>
+          <span class="muted">{{ row.item.sku }}</span>
+        </td>
+        <td>{{ row.account }}</td>
+        <td>£{{ "%.2f"|format(row.was) }}</td>
+        <td><strong>£{{ "%.2f"|format(row.now) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="/vinted/price-drop"
+      onsubmit="return confirm('Drop {{ rows|length }} listing(s) by {{ percent }}%? Each one is edited on Vinted through the browser.');">
+  <input type="hidden" name="percent" value="{{ percent }}">
+  <input type="hidden" name="next" value="/vinted/price-drop/stale">
+  {% for row in rows %}
+  <input type="hidden" name="item_ids" value="{{ row.item.id }}">
+  {% endfor %}
+  <div class="head-actions">
+    <button type="submit" class="primary">
+      Drop {{ rows|length }} listing(s) by {{ percent }}%</button>
+    <span class="muted">
+      {% if in_window %}starts now{% else %}queued, starts {{ window }}{% endif %}
+      · one at a time, spaced like every other browser job</span>
+  </div>
+</form>
+{% else %}
+<p class="hint">Nothing is stale by that measure — no live Vinted listing is
+  {{ days }}+ days old and un-cut in the last {{ recut_days }} days. Try a
+  shorter age above.</p>
+{% endif %}
+{% endblock %}

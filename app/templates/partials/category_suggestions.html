@@ -1,0 +1,12 @@
+{% if suggestions %}
+<div class="suggestions">
+  {% for s in suggestions %}
+  <label class="suggestion">
+    <input type="radio" name="category_id" value="{{ s.id }}" {% if loop.first %}checked{% endif %}>
+    <span>{{ s.path }} <span class="hint">(#{{ s.id }})</span></span>
+  </label>
+  {% endfor %}
+</div>
+{% else %}
+<p class="hint">No suggestions found.</p>
+{% endif %}

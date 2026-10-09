@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block title %}Inventory — CrossLister{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% if request.query_params.get("msg") %}<p class="flash-ok">{{ request.query_params.get("msg") }}</p>{% endif %}
+{% if request.query_params.get("error") %}<p class="warnings">{{ request.query_params.get("error") }}</p>{% endif %}
+<div class="stats">
+  <div class="stat"><span class="stat-num">{{ stats.total }}</span><span class="stat-label">items</span></div>
+  <div class="stat"><span class="stat-num">{{ stats.items_listed }}</span><span class="stat-label">listed</span></div>
+  <div class="stat"><span class="stat-num">{{ stats.items_unlisted }}</span><span class="stat-label">not listed</span></div>
+  <div class="stat"><span class="stat-num">{{ stats.items_sold }}</span><span class="stat-label">sold</span></div>
+  <div class="stat"><span class="stat-num">{{ stats.units_left }}</span><span class="stat-label">units left</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.2f"|format(stats.revenue_month) }}</span><span class="stat-label">revenue this month</span></div>
+</div>
+<p class="hint">Stock: {{ stats.units_total }} total units · {{ stats.units_sold }} sold ·
+  {{ stats.units_left }} left · {{ stats.sold_month }} items sold this month.</p>
+{% if stats.by_account|length > 1 %}
+<p class="hint">Live on Vinted:
+  {% for row in stats.by_account %}<a href="/?account={{ row.id or 'none' }}">{{ row.label }}</a>: {{ row.count }}{{ " · " if not loop.last }}{% endfor %}
+  — the inventory below is the aggregate of all of them.</p>
+{% endif %}
+<p class="hint">Stock-take: {{ stats.verified }}/{{ stats.to_verify }} unsold items verified
+  {% if stats.to_verify %}({{ stats.to_verify - stats.verified }} left to check){% endif %}.
+  {% if stats.hidden %}· <a href="/?hidden=yes">{{ stats.hidden }} hidden on Vinted</a>.{% endif %}</p>
+
+<form class="toolbar" method="get" action="/">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search title, brand, SKU, category…">
+  <select name="status" onchange="this.form.submit()">
+    <option value="">All statuses</option>
+    {% for s in statuses %}
+    <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s|capitalize }}</option>
+    {% endfor %}
+  </select>
+  {% if lots %}
+  <select name="lot" onchange="this.form.submit()" title="Which job lot the stock came from">
+    <option value="">Any lot</option>
+    <option value="none" {% if lot == "none" %}selected{% endif %}>No lot yet</option>
+    {% for l in lots %}
+    <option value="{{ l.id }}" {% if lot == l.id|string %}selected{% endif %}>{{ l.name }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  <select name="sort" onchange="this.form.submit()">
+    {% for value, label in sort_options %}
+    <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="verified" onchange="this.form.submit()">
+    <option value="">Verified: any</option>
+    <option value="no" {% if verified == "no" %}selected{% endif %}>Unverified only</option>
+    <option value="yes" {% if verified == "yes" %}selected{% endif %}>Verified only</option>
+  </select>
+  <select name="hidden" onchange="this.form.submit()">
+    <option value="">Visibility: any</option>
+    <option value="yes" {% if hidden == "yes" %}selected{% endif %}>Hidden on Vinted</option>
+    <option value="no" {% if hidden == "no" %}selected{% endif %}>Not hidden</option>
+  </select>
+  <select name="ready" onchange="this.form.submit()"
+          title="The listing plan only draws from items marked ready to list">
+    <option value="">Ready: any</option>
+    <option value="yes" {% if ready == "yes" %}selected{% endif %}>Ready to list</option>
+    <option value="no" {% if ready == "no" %}selected{% endif %}>Not ready yet</option>
+  </select>
+  <select name="measure" onchange="this.form.submit()"
+          title="Measurements live in the description's free text. A one-off standardise pass on 7 Sep rebuilt descriptions from the stored fields and dropped them from 63 imported items.">
+    <option value="">Measurements: any</option>
+    <option value="missing" {% if measure == "missing" %}selected{% endif %}>Missing measurements</option>
+    <option value="has" {% if measure == "has" %}selected{% endif %}>Has measurements</option>
+  </select>
+  <select name="photos" onchange="this.form.submit()">
+    <option value="">Photos: any</option>
+    <option value="todo" {% if photos == "todo" %}selected{% endif %}>Need replacing</option>
+    <option value="done" {% if photos == "done" %}selected{% endif %}>Own photos added</option>
+  </select>
+  <select name="platform" onchange="this.form.submit()">
+    <option value="">Platform: any</option>
+    <option value="on-ebay" {% if platform == "on-ebay" %}selected{% endif %}>On eBay (any)</option>
+    <option value="on-vinted" {% if platform == "on-vinted" %}selected{% endif %}>On Vinted (any)</option>
+    <option value="vinted" {% if platform == "vinted" %}selected{% endif %}>Vinted only</option>
+    <option value="ebay" {% if platform == "ebay" %}selected{% endif %}>eBay only</option>
+    <option value="both" {% if platform == "both" %}selected{% endif %}>On both</option>
+    <option value="not-ebay" {% if platform == "not-ebay" %}selected{% endif %}>Not on eBay yet</option>
+    <option value="not-vinted" {% if platform == "not-vinted" %}selected{% endif %}>Not on Vinted yet</option>
+    <option value="unlisted" {% if platform == "unlisted" %}selected{% endif %}>Not listed anywhere yet</option>
+  </select>
+  {% set accounts = vinted_account_options() %}
+  {% if accounts|length > 1 %}
+  <select name="account" onchange="this.form.submit()"
+          title="Which Vinted account the item is currently live on">
+    <option value="">Account: any</option>
+    {% for aid, label in accounts %}
+    <option value="{{ aid }}" {% if account == aid|string %}selected{% endif %}>Live on {{ label }}</option>
+    {% endfor %}
+    <option value="none" {% if account == "none" %}selected{% endif %}>Not live on Vinted</option>
+  </select>
+  {% endif %}
+  <input type="hidden" name="oos" value="{{ oos }}">
+  <button type="submit">Search</button>
+  {% if q or status or verified or hidden or photos or platform or account %}<a class="clear-link" href="/">Clear</a>{% endif %}
+</form>
+
+{% if show_stock_toggle %}
+<p class="hint">
+  <button type="button" class="stock-toggle" onclick="location.href='{{ toggle_oos_url }}'">
+    {% if oos == "yes" %}Hide sold / out-of-stock{% else %}Show sold / out-of-stock ({{ oos_count }}){% endif %}
+  </button>
+  {% if oos == "yes" %}Showing sold &amp; out-of-stock items.{% else %}{{ oos_count }} sold / out-of-stock item{{ "s" if oos_count != 1 }} hidden.{% endif %}
+</p>
+{% endif %}
+
+{% if items %}
+<p class="hint">{{ shown }} of {{ stats.total }} items{% if q %} matching “{{ q }}”{% endif %}</p>
+
+<div class="bulk-bar" id="bulk-bar">
+  <span id="bulk-count">0 selected</span>
+  <select id="bulk-action">
+    <option value="">Bulk action…</option>
+    <option value="ebay-list">List on eBay</option>
+    <option value="vinted-list">List on Vinted</option>
+    <option value="vinted-draft">Save Vinted draft</option>
+    <option value="vinted-relist">Relist on Vinted (delete &amp; re-draft)</option>
+    <option value="vinted-update">Update Vinted listing (title, description, price)</option>
+    <option value="price-drop-5">Drop Vinted price 5%</option>
+    <option value="price-drop-10">Drop Vinted price 10%</option>
+    <option value="price-drop-custom">Drop Vinted price by…</option>
+  </select>
+  {% if accounts|length > 1 %}
+  <select id="bulk-account" title="Which Vinted account to list on (eBay ignores this)">
+    <option value="">Account: each item's own</option>
+    {% for aid, label in accounts %}
+    <option value="{{ aid }}">{{ label }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  {% if lots %}
+  <select id="bulk-lot" title="Put the selected items in a job lot — their cost comes from it">
+    <option value="">Assign to lot…</option>
+    {% for l in lots %}
+    <option value="{{ l.id }}">{{ l.name }} (£{{ "%.2f"|format(l.cost_each) }} each)</option>
+    {% endfor %}
+    <option value="0">— take out of its lot —</option>
+  </select>
+  <button type="button" id="bulk-lot-go">Assign</button>
+  {% endif %}
+  <button type="button" id="bulk-ready" title="Mark as finished and worth listing — the plan draws from these">
+    Ready to list</button>
+  <button type="button" id="bulk-unready" title="Take back out of the ready pool">
+    Not ready</button>
+  <button type="button" id="bulk-go" class="primary">Queue</button>
+  <button type="button" id="bulk-clear" class="clear-link">Clear selection</button>
+</div>
+<form id="ready-form" method="post" action="/items/ready" style="display:none">
+  <input type="hidden" name="ready" id="ready-form-value">
+  <input type="hidden" name="next" value="/">
+  <div id="ready-form-ids"></div>
+</form>
+<form id="lot-form" method="post" action="/lots/assign" style="display:none">
+  <input type="hidden" name="lot_id" id="lot-form-lot">
+  <input type="hidden" name="next" value="/">
+  <div id="lot-form-ids"></div>
+</form>
+<form id="bulk-form" method="post" action="/queue/add-bulk" style="display:none">
+  <input type="hidden" name="action" id="bulk-form-action">
+  <input type="hidden" name="account_id" id="bulk-form-account">
+  <input type="hidden" name="percent" id="bulk-form-percent">
+  <input type="hidden" name="next" value="/">
+  <div id="bulk-form-ids"></div>
+</form>
+
+<div class="table-scroll">
+<table class="items inventory">
+  <thead>
+    <tr>
+      <th class="sel-cell"><input type="checkbox" id="select-all"
+        title="Select all shown — for bulk actions"></th>
+      <th class="verify-cell" title="Have it — tick when the item is physically in hand">✓</th><th></th><th>SKU</th><th>Title</th><th>Status</th><th>Price</th>
+      <th title="What you paid for it">Cost</th>
+      <th>Stock</th><th>Days</th><th>eBay</th><th>Vinted</th><th class="actions-col">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+      {% include "partials/item_row.html" %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif stats.total %}
+<p class="empty">No items match. <a href="/">Clear filters</a>.</p>
+{% else %}
+<p class="empty">No items yet. <a href="/items/new">Add your first item</a>.</p>
+{% endif %}
+
+<div class="lightbox" id="lightbox"><img src="" alt=""></div>
+<script>
+// A refused row action (e.g. deleting an item that's still listed) comes back
+// as an HX-Trigger so the row is left intact and the reason is shown.
+document.addEventListener('cl-error', function (e) {
+  alert((e.detail && e.detail.value) || 'That action was refused.');
+});
+// Toggle the amber "£0" flag on a price cell as you edit (the save itself is
+// hx-swap="none", so the value you typed stays put — same as Cost/Stock).
+// Delegated on document so it also covers rows htmx swaps in.
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t && t.matches && t.matches('.price-form input')) {
+    var cell = t.closest('.price-cell');
+    if (cell) cell.classList.toggle('zero', !(parseFloat(t.value) > 0));
+  }
+});
+(function () {
+  var lb = document.getElementById('lightbox'), lbimg = lb.querySelector('img');
+  function close() { lb.classList.remove('open'); lbimg.src = ''; }
+  // delegated, so rows swapped in by htmx keep working
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t.matches && t.matches('.inventory img.thumb')) {
+      lbimg.src = t.src;
+      lb.classList.add('open');
+    } else if (lb.classList.contains('open')) {
+      close();
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+})();
+
+// ---- bulk selection + action ----
+(function () {
+  var bar = document.getElementById('bulk-bar');
+  if (!bar) return;
+  var countEl = document.getElementById('bulk-count'),
+      selectAll = document.getElementById('select-all');
+  function boxes() { return Array.prototype.slice.call(document.querySelectorAll('.row-select')); }
+  function selected() { return boxes().filter(function (b) { return b.checked; }); }
+  function refresh() {
+    var n = selected().length;
+    countEl.textContent = n + ' selected';
+    bar.classList.toggle('active', n > 0);
+    var all = boxes();
+    selectAll.checked = all.length > 0 && n === all.length;
+    selectAll.indeterminate = n > 0 && n < all.length;
+    all.forEach(function (b) {
+      var row = b.closest('tr');
+      if (row) row.classList.toggle('row-selected', b.checked);
+    });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.classList.contains('row-select')) refresh();
+  });
+
+  // Click anywhere on a row to select it — the checkbox is a small target and
+  // bulk actions want a lot of rows. Anything you'd click to DO something
+  // (link, button, one of the inline edit fields, the thumbnail that opens the
+  // lightbox) is left alone. Delegated, so rows htmx swaps in keep working.
+  var lastIndex = null;
+  document.addEventListener('click', function (e) {
+    var row = e.target.closest('.inventory tbody tr');
+    if (!row) return;
+    if (e.target.closest('a, button, input, select, textarea, label, form, img')) {
+      return;
+    }
+    var box = row.querySelector('.row-select');
+    if (!box) return;
+    var all = boxes();
+    var index = all.indexOf(box);
+    box.checked = !box.checked;
+    // Shift-click extends from the last row you clicked, so a run of items is
+    // two clicks rather than forty.
+    if (e.shiftKey && lastIndex !== null && index > -1) {
+      var from = Math.min(lastIndex, index), to = Math.max(lastIndex, index);
+      for (var i = from; i <= to; i++) all[i].checked = box.checked;
+    }
+    lastIndex = index;
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    refresh();
+  });
+  // a swapped-in row starts unticked; keep the highlight honest
+  document.body.addEventListener('htmx:afterSwap', refresh);
+  selectAll.addEventListener('change', function () {
+    boxes().forEach(function (b) { b.checked = selectAll.checked; });
+    refresh();
+  });
+  document.getElementById('bulk-clear').addEventListener('click', function () {
+    boxes().forEach(function (b) { b.checked = false; });
+    refresh();
+  });
+  function markReady(value, verb) {
+    var ids = selected().map(function (b) { return b.value; });
+    if (!ids.length) { alert('Select at least one item.'); return; }
+    if (!confirm(verb + ' ' + ids.length + ' item(s)?')) return;
+    document.getElementById('ready-form-value').value = value;
+    var holder = document.getElementById('ready-form-ids');
+    holder.innerHTML = '';
+    ids.forEach(function (id) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'item_ids';
+      input.value = id;
+      holder.appendChild(input);
+    });
+    document.getElementById('ready-form').submit();
+  }
+  document.getElementById('bulk-ready').addEventListener('click', function () {
+    markReady('1', 'Mark ready to list:');
+  });
+  document.getElementById('bulk-unready').addEventListener('click', function () {
+    markReady('0', 'Take out of the ready pool:');
+  });
+  var lotGo = document.getElementById('bulk-lot-go');
+  if (lotGo) {
+    lotGo.addEventListener('click', function () {
+      var picker = document.getElementById('bulk-lot');
+      var lotId = picker.value;
+      var ids = selected().map(function (b) { return b.value; });
+      if (!lotId) { alert('Pick a lot first.'); return; }
+      if (!ids.length) { alert('Select at least one item.'); return; }
+      var label = picker.options[picker.selectedIndex].text;
+      var what = lotId === '0'
+        ? 'Take ' + ids.length + ' item(s) out of their lot?'
+        : 'Put ' + ids.length + ' item(s) in ' + label + '?'
+          + String.fromCharCode(10) + String.fromCharCode(10)
+          + 'Their cost is set from the lot.';
+      if (!confirm(what)) return;
+      document.getElementById('lot-form-lot').value = lotId;
+      var holder = document.getElementById('lot-form-ids');
+      holder.innerHTML = '';
+      ids.forEach(function (id) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'item_ids';
+        input.value = id;
+        holder.appendChild(input);
+      });
+      document.getElementById('lot-form').submit();
+    });
+  }
+
+  document.getElementById('bulk-go').addEventListener('click', function () {
+    var action = document.getElementById('bulk-action').value;
+    var ids = selected().map(function (b) { return b.value; });
+    if (!action) { alert('Pick a bulk action first.'); return; }
+    if (!ids.length) { alert('Select at least one item.'); return; }
+    var form = document.getElementById('bulk-form');
+    // A price drop isn't a queued job like the others: it changes the stored
+    // price now and queues the Vinted-side edit, so it posts elsewhere.
+    var percent = '';
+    if (action.indexOf('price-drop') === 0) {
+      percent = action.split('-')[2];
+      if (percent === 'custom') {
+        percent = prompt('Drop the Vinted price by what percentage?', '15');
+        if (percent === null || !percent.trim()) return;
+      }
+      if (!confirm('Drop the Vinted price of ' + ids.length + ' item(s) by '
+                   + percent + '%?\n\nThe stored price changes now; each live '
+                   + 'listing is updated by a queued browser job.')) return;
+      form.action = '/vinted/price-drop';
+    } else {
+      if (!confirm('Queue "' + action + '" for ' + ids.length + ' item(s)?')) return;
+      form.action = '/queue/add-bulk';
+    }
+    document.getElementById('bulk-form-percent').value = percent;
+    document.getElementById('bulk-form-action').value = action;
+    var acct = document.getElementById('bulk-account');
+    document.getElementById('bulk-form-account').value = acct ? acct.value : '';
+    var holder = document.getElementById('bulk-form-ids');
+    holder.innerHTML = '';
+    ids.forEach(function (id) {
+      var inp = document.createElement('input');
+      inp.type = 'hidden'; inp.name = 'item_ids'; inp.value = id;
+      holder.appendChild(inp);
+    });
+    document.getElementById('bulk-form').submit();
+  });
+  refresh();
+})();
+</script>
+{% endblock %}

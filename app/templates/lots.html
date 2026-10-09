@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Lots — CrossLister{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Lots</h1>
+  <div class="head-actions">
+    <a href="/?lot=none"><button type="button"
+      title="Inventory items with no lot yet">{{ unassigned }} items without a lot</button></a>
+  </div>
+</div>
+
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+
+<p class="hint">What a batch cost and what it earned. Cost per piece is worked
+  out from the lot, so every item in it follows the receipt.
+  <strong>Buying multiple is the number that matters</strong> — below about
+  2.5&times; there is nothing left after promotion.</p>
+
+{% if rows %}
+<div class="strip-lite">
+  <span><strong>£{{ "%.2f"|format(totals.spent) }}</strong> spent on stock</span>
+  <span><strong>£{{ "%.2f"|format(totals.revenue) }}</strong> taken back</span>
+  <span class="{{ 'good' if totals.profit >= 0 else 'bad' }}">
+    <strong>£{{ "%.2f"|format(totals.profit) }}</strong> profit</span>
+  <span><strong>£{{ "%.2f"|format(totals.tied_up) }}</strong> still tied up</span>
+  <span>{{ totals.sold }} of {{ totals.bought }} pieces sold</span>
+</div>
+
+<div class="table-scroll">
+<table class="items">
+  <thead>
+    <tr>
+      <th>Lot</th>
+      <th class="num">Bought</th>
+      <th class="num">Cost</th>
+      <th class="num">Each</th>
+      <th class="num">Sold</th>
+      <th class="num">Revenue</th>
+      <th class="num">Profit</th>
+      <th class="num">Margin</th>
+      <th class="num" title="Average sale price ÷ cost each">&times; cost</th>
+      <th class="num" title="Still unsold, at what it cost you">Tied up</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for lot in rows %}
+    <tr>
+      <td class="title-cell">
+        <strong>{{ lot.name }}</strong>
+        {% if lot.season %}<span class="badge badge-platform">{{ lot.season }}</span>{% endif %}
+        {% if lot.supplier %}<div class="hint">{{ lot.supplier }}</div>{% endif %}
+      </td>
+      <td class="num">{{ lot.unit_count }}</td>
+      <td class="num">£{{ "%.2f"|format(lot.total_cost) }}</td>
+      <td class="num">£{{ "%.2f"|format(lot.cost_each) }}</td>
+      <td class="num">{{ lot.sold_through }}%</td>
+      <td class="num">£{{ "%.2f"|format(lot.revenue) }}</td>
+      <td class="num {{ 'good' if lot.profit >= 0 else 'bad' }}">
+        £{{ "%.2f"|format(lot.profit) }}</td>
+      <td class="num {{ 'good' if lot.margin >= 0 else 'bad' }}">
+        {{ lot.margin }}%</td>
+      <td class="num">
+        {% if lot.multiple %}
+        <span class="badge badge-{{ 'listed' if lot.multiple >= 2.5 else 'delisted' }}"
+              title="{{ 'Healthy — this is the kind of lot to buy again'
+                        if lot.multiple >= 2.5 else
+                        'Thin — a £4 bump eats this' }}">
+          {{ lot.multiple }}&times;</span>
+        {% else %}<span class="hint">—</span>{% endif %}
+      </td>
+      <td class="num">£{{ "%.2f"|format(lot.unsold_value_at_cost) }}</td>
+      <td class="list-actions">
+        <a class="list-btn" href="/?lot={{ lot.id }}"
+           title="Show this lot's items in the inventory">items</a>
+        <details class="inline-details">
+          <summary class="list-btn">edit</summary>
+          <form method="post" action="/lots/{{ lot.id }}/edit" class="account-edit">
+            <label>Name <input name="name" value="{{ lot.name }}" required></label>
+            <label>Pieces bought <input name="unit_count" type="number" min="0"
+                   value="{{ lot.unit_count }}"></label>
+            <label>Total cost <input name="total_cost" value="{{ '%.2f'|format(lot.total_cost) }}"></label>
+            <label>Supplier <input name="supplier" value="{{ lot.supplier }}"></label>
+            <label>Season <input name="season" value="{{ lot.season }}"
+                   placeholder="winter, summer…"></label>
+            <label>Notes <input name="notes" value="{{ lot.notes }}"></label>
+            <button type="submit" class="primary">Save</button>
+            <p class="hint">Saving pushes the new cost per piece onto every item
+              in this lot.</p>
+          </form>
+        </details>
+        <form method="post" action="/lots/{{ lot.id }}/delete"
+              onsubmit="return confirm('Delete “{{ lot.name }}”? Its items stay in the inventory, without a cost.')">
+          <button type="submit" class="list-btn danger">delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="hint">No lots yet. Add the batch you last bought and put its items in it —
+  the margin and sell-through work themselves out from your sales.</p>
+{% endif %}
+
+<details class="add-account" style="margin-top:1rem" {% if not rows %}open{% endif %}>
+  <summary>Add a lot</summary>
+  <form method="post" action="/lots/new" class="account-edit">
+    <label>Name <input name="name" placeholder="Carhartt double knee jeans" required></label>
+    <label>Pieces bought <input name="unit_count" type="number" min="0" placeholder="20"></label>
+    <label>Total cost <input name="total_cost" placeholder="432.92"></label>
+    <label>Supplier <input name="supplier" placeholder="where it came from"></label>
+    <label>Season <input name="season" placeholder="winter, summer…"></label>
+    <label>Notes <input name="notes"></label>
+    <button type="submit" class="primary">Add lot</button>
+  </form>
+</details>
+{% endblock %}

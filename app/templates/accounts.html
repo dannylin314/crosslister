@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}Accounts — CrossLister{% endblock %}
+{% block content %}
+<h1>Connect accounts</h1>
+
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+
+<div class="analytics-cols">
+
+  <section class="item-form">
+    <h2>eBay
+      <span class="badge badge-{{ 'listed' if ebay_connected else 'sold' }}">
+        {{ "connected" if ebay_connected else "not connected" }}</span>
+    </h2>
+    <p class="hint">Environment: <strong>{{ ebay_settings.environment }}</strong> ·
+      Marketplace: <strong>{{ ebay_settings.marketplace_id }}</strong> ·
+      Credentials: <strong>{{ "yes" if ebay_settings.configured else "missing" }}</strong></p>
+
+    {% if not ebay_settings.configured %}
+    <p class="hint">Fill in <code>EBAY_CLIENT_ID</code>, <code>EBAY_CLIENT_SECRET</code> and
+      <code>EBAY_REDIRECT_URI</code> in <code>.env</code>, then restart.</p>
+    {% else %}
+    {% if ebay_accounts %}
+    <div class="rows" style="margin:0.6rem 0">
+      {% for row in ebay_accounts %}
+      <div class="row">
+        <span class="l"><strong>{{ row.name }}</strong>
+          {% if row.is_default %}<span class="badge badge-listed">default</span>{% endif %}
+          <span class="hint">{{ row.live }} live listing{{ "" if row.live == 1 else "s" }}</span>
+        </span>
+        <span class="r">
+          {% if not row.is_default %}
+          <form method="post" action="/ebay/accounts/default" style="display:inline">
+            <input type="hidden" name="account" value="{{ row.name }}">
+            <button type="submit" title="Send eBay actions here by default">Make default</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/ebay/accounts/forget" style="display:inline"
+                onsubmit="return confirm('Sign out of {{ row.name }}? Its listings stay on eBay.')">
+            <input type="hidden" name="account" value="{{ row.name }}">
+            <button type="submit" class="danger">Sign out</button>
+          </form>
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint">One developer keyset serves every account: the keys are the
+      app, the token is the seller. Actions go to the account an item is already
+      listed on, or the default. Note the daily API quota is per keyset, so it
+      is shared across all of them.</p>
+    {% if ebay_untagged %}
+    <p class="hint">{{ ebay_untagged }} live listing{{ "" if ebay_untagged == 1 else "s" }}
+      with no account recorded — they were made before accounts existed and will
+      be tagged on the next import.</p>
+    {% endif %}
+    {% endif %}
+
+    <p><a href="/ebay/connect"><button class="primary" type="button">
+      {{ "Connect another eBay account" if ebay_accounts else "Connect eBay account" }}</button></a></p>
+
+    {% if ebay_connected %}
+    <form method="post" action="/ebay/import" style="margin-top:0.4rem">
+      <button type="submit">Import my eBay listings</button>
+      <span class="hint">Pulls active eBay listings into the inventory.</span>
+    </form>
+
+    <div style="margin-top:0.6rem; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center">
+      <form method="post" action="/ebay/reoptimise">
+        <input type="hidden" name="dry" value="1">
+        <button type="submit">Preview SEO changes</button>
+      </form>
+      <form method="post" action="/ebay/reoptimise"
+            onsubmit="return confirm('Re-apply the optimised title + item specifics to ALL live eBay listings? This edits your real listings.');">
+        <button type="submit" class="primary">Re-optimise live listings</button>
+      </form>
+      <span class="hint">Re-applies the Cassini title + full item specifics to
+        listings already live. Preview first — it edits real listings.</span>
+    </div>
+    {% if state.task in ("ebay-seo", "ebay-import") %}
+    <p class="hint" style="margin-top:0.4rem; white-space:pre-line">
+      <strong>{{ state.task }}:</strong> {{ state.message }} <a href="/accounts">refresh</a></p>
+    {% endif %}
+    {% endif %}
+
+    <details style="margin-top:0.8rem">
+      <summary>Landed on an eBay page after consenting? Paste it here</summary>
+      <form method="post" action="/ebay/code" style="margin-top:0.6rem">
+        <label>Paste the <strong>whole address-bar URL</strong> eBay showed after you
+          clicked Agree (or just the <code>code=</code> value)
+          <input name="code" required placeholder="https://…?code=v%5E1.1…"></label>
+        <button type="submit">Connect using this</button>
+        <p class="hint">The code expires ~5 min after you consent.</p>
+      </form>
+    </details>
+    {% endif %}
+  </section>
+
+  <section class="item-form">
+    <h2>Vinted
+      <span class="badge badge-listed">{{ accounts|length }} account{{ "s" if accounts|length != 1 }}</span>
+    </h2>
+    <p class="hint">Each account gets its <strong>own browser profile</strong> — separate
+      cookies and fingerprint, so the logins never share a session. One browser
+      runs at a time; the inventory is the aggregate of all of them.</p>
+    {% if unassigned_count %}
+    <p class="hint">{{ unassigned_count }} live listing{{ "s" if unassigned_count != 1 }}
+      {{ "aren't" if unassigned_count != 1 else "isn't" }} tied to an account (a removed
+      account) — they still show in the inventory.</p>
+    {% endif %}
+
+    {% for row in accounts %}
+    {% set acc = row.account %}
+    <div class="account-card">
+      <h3>{{ acc.label }}
+        <span class="badge badge-{{ 'listed' if row.logged_in else 'sold' }}">
+          {{ "session saved" if row.logged_in else "not logged in" }}</span>
+        {% if acc.is_default %}<span class="badge badge-draft" title="New listings go here unless you pick another">default</span>{% endif %}
+        {% if not acc.enabled %}<span class="badge badge-flagged" title="Nothing runs on this account — imports, relists, queued jobs and buttons all refuse">⏸ paused</span>{% endif %}
+      </h3>
+      <p class="hint">
+        {{ row.active_count }} live listing{{ "s" if row.active_count != 1 }} ·
+        profile <code>data/{{ acc.profile_dir }}</code>
+        {% if acc.profile_url %} · <a href="{{ acc.profile_url }}" target="_blank">wardrobe</a>{% endif %}
+        {% if acc.last_used_at %} · last used {{ time_ago(acc.last_used_at) }}{% endif %}
+      </p>
+      <p class="hint">Last task{% if row.state.task %} ({{ row.state.task }}){% endif %}:
+        {{ row.state.message }} <a href="/accounts">refresh</a></p>
+
+      <div class="account-actions">
+        <form method="post" action="/vinted/login">
+          <input type="hidden" name="account_id" value="{{ acc.id }}">
+          <button type="submit" class="primary">
+            {{ "Log in" if not row.logged_in else "Re-login" }}</button>
+        </form>
+        <form method="post" action="/vinted/open">
+          <input type="hidden" name="account_id" value="{{ acc.id }}">
+          <button type="submit">Open browser</button>
+        </form>
+        <form method="post" action="/vinted/verify">
+          <input type="hidden" name="account_id" value="{{ acc.id }}">
+          <button type="submit" {% if not row.logged_in %}disabled{% endif %}>Verify session</button>
+        </form>
+        <form method="post" action="/vinted/import">
+          <input type="hidden" name="account_id" value="{{ acc.id }}">
+          <button type="submit" {% if not row.logged_in %}disabled{% endif %}>Import wardrobe</button>
+        </form>
+        {% if not acc.is_default %}
+        <form method="post" action="/accounts/vinted/{{ acc.id }}/default">
+          <button type="submit" title="New Vinted listings go to this account unless you pick another">Make default</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/accounts/vinted/{{ acc.id }}/payments">
+          <button type="submit"
+                  title="Open this account's browser, read its payment history and save it as a CSV. Read-only — it lists, edits and deletes nothing, and works on a paused account.">
+            ⤓ Payment history (CSV)</button>
+        </form>
+        <form method="post" action="/accounts/vinted/{{ acc.id }}/pause">
+          {% if acc.enabled %}
+          <button type="submit" class="danger"
+                  title="Stop everything on this account: scheduled imports, auto-relists, queued jobs and the buttons. Its listings stay live on Vinted.">
+            Pause account</button>
+          {% else %}
+          <input type="hidden" name="resume" value="1">
+          <button type="submit" class="primary"
+                  title="Let this account run again">Resume account</button>
+          {% endif %}
+        </form>
+      </div>
+
+      <details style="margin-top:0.6rem">
+        <summary>Manage this account</summary>
+        <form method="post" action="/accounts/vinted/{{ acc.id }}/update" class="account-edit">
+          <label>Name
+            <input name="label" value="{{ acc.label }}" maxlength="60" required></label>
+          <label>Profile URL (or just the member id)
+            <input name="profile_url" value="{{ acc.profile_url }}"
+                   placeholder="https://www.vinted.co.uk/member/12345678"></label>
+          <label class="inline-check">
+            <input type="checkbox" name="enabled" value="1" {% if acc.enabled %}checked{% endif %}>
+            Active — unticking pauses everything on this account</label>
+          <button type="submit" class="primary">Save</button>
+          <p class="hint">The profile URL must be <strong>this</strong> account's own
+            wardrobe — pointing it at another account is what sends an import at the
+            wrong wardrobe. Leave it blank to auto-detect after logging in.</p>
+        </form>
+        <form method="post" action="/accounts/vinted/{{ acc.id }}/remove"
+              onsubmit="return confirm('Remove {{ acc.label }}? Its items stay in the inventory.');"
+              style="margin-top:0.6rem">
+          <label class="inline-check">
+            <input type="checkbox" name="end_listings" value="1"
+                   {% if row.active_count %}checked{% endif %}>
+            Mark its {{ row.active_count }} live listing{{ "s" if row.active_count != 1 }}
+            ended here (nothing is touched on Vinted)</label>
+          <label class="inline-check">
+            <input type="checkbox" name="wipe" value="1">
+            Also delete its saved browser session (logs it out for good)</label>
+          <button type="submit" class="danger">Remove account</button>
+        </form>
+      </details>
+    </div>
+    {% endfor %}
+
+    {% if not accounts %}
+    <p class="warnings">No Vinted account set up — nothing Vinted-facing will run
+      until you add one below and log in to it once. Your items and listing
+      history are untouched.</p>
+    {% endif %}
+
+    <details class="add-account" {% if not accounts %}open{% endif %}>
+      <summary>Add account</summary>
+      <form method="post" action="/accounts/vinted/add" class="account-edit">
+        <label>Name <input name="label" maxlength="60" required
+                           placeholder="e.g. the Vinted username"></label>
+        <label>Profile URL (optional — add it after logging in)
+          <input name="profile_url" placeholder="https://www.vinted.co.uk/member/12345678"></label>
+        <button type="submit" class="primary">Add account</button>
+        <p class="hint">Creates an empty browser profile of its own. Open its login
+          browser afterwards and sign in to that account once — no passwords are
+          stored here.</p>
+      </form>
+    </details>
+
+    <details class="add-account" style="margin-top:0.9rem">
+      <summary>Export payment &amp; sales history</summary>
+      <form method="post" action="/accounts/vinted/export" class="account-edit">
+        <p class="hint">Read-only: opens each account's browser in turn, reads its
+          wallet and sold-order history, and writes one spreadsheet with an
+          <code>account</code> and <code>source</code> column. Nothing is listed,
+          edited or deleted — and it works on a paused account.</p>
+        {% for row in accounts %}
+        <label class="inline-check">
+          <input type="checkbox" name="account_ids" value="{{ row.account.id }}"
+                 {% if row.logged_in %}checked{% endif %}>
+          {{ row.account.label }}{% if not row.logged_in %} — not logged in, you'll be asked to{% endif %}</label>
+        {% endfor %}
+        <label class="inline-check">
+          <input type="checkbox" name="kind" value="payments" checked> Payments</label>
+        <label class="inline-check">
+          <input type="checkbox" name="kind" value="sales" checked> Sold orders</label>
+        <button type="submit" class="primary">Export to CSV</button>
+      </form>
+    </details>
+
+    {% if exports %}
+    <p class="hint" style="margin-top:0.8rem">Exports:
+      {% for name in exports %}
+      <a href="/accounts/vinted/exports/{{ name }}" download>{{ name }}</a>{{ ", " if not loop.last }}
+      {% endfor %}
+    </p>
+    {% endif %}
+
+    <div class="account-actions" style="margin-top:0.8rem">
+      <form method="post" action="/vinted/check-sales-fast">
+        <button type="submit" title="Reads each live item page over plain HTTP —
+no browser, no login — for sold status AND how long Vinted says it's been up">
+          Check sold + refresh days listed (all accounts)</button>
+      </form>
+    </div>
+    <p class="hint" style="margin-top:0.6rem">Imported items appear on the
+      <a href="/vinted/items">Vinted items</a> page; the
+      <a href="/">inventory</a> aggregates every account.</p>
+
+    <details style="margin-top:0.8rem">
+      <summary>How this works &amp; staying safe</summary>
+      <ul class="hint">
+        <li>Runs in a <strong>visible</strong> browser using a persistent profile per
+            account — log in once manually; no passwords are stored.</li>
+        <li>One browser at a time across all accounts; a hard cap of a few
+            actions/hour with human-like pauses; stops immediately on any CAPTCHA
+            or logout.</li>
+        <li>The hourly action cap is shared across accounts on purpose — it's a
+            footprint guard for the whole machine/IP, not per login.</li>
+        <li>Automating Vinted may breach their ToS — personal use, at your own risk.</li>
+      </ul>
+    </details>
+  </section>
+
+</div>
+{% endblock %}

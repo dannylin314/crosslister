@@ -1,0 +1,13 @@
+data/
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# working files, exports and scratch output
+*.csv
+!mappings/*.csv
+exports/
+.DS_Store

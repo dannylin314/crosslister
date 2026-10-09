@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Activity — CrossLister{% endblock %}
+{% block content %}
+<h1>Activity</h1>
+{% if entries %}
+<table class="items">
+  <thead><tr><th>Time (UTC)</th><th>Platform</th><th>Action</th><th>SKU</th><th>Result</th><th>Detail</th></tr></thead>
+  <tbody>
+    {% for e in entries %}
+    <tr>
+      <td class="mono">{{ e.timestamp.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td>{{ e.platform }}</td>
+      <td>{{ e.action }}</td>
+      <td class="mono">{{ e.sku or "—" }}</td>
+      <td><span class="badge badge-{{ 'sold' if e.result == 'error' else 'listed' }}">{{ e.result }}</span></td>
+      <td>{{ e.detail }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Nothing logged yet.</p>
+{% endif %}
+{% endblock %}

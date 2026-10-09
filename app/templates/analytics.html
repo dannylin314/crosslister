@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Analytics — CrossLister{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Analytics</h1>
+  {% set vinted_accounts = vinted_account_options() %}
+  <form method="post" action="/analytics/refresh">
+    {% if vinted_accounts|length > 1 %}
+    <select name="account_id" title="Order history is per account — pick which one to read">
+      {% for aid, label in vinted_accounts %}<option value="{{ aid }}">{{ label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <button type="submit">↻ Refresh sales from Vinted</button>
+  </form>
+</div>
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+
+{% if sales.has_sales %}
+<h2>Vinted sales</h2>
+<p class="hint">From your Vinted order history (My Orders → Sold) — the true numbers,
+  totalled across every account you've refreshed.
+  Revenue = completed sales; cancelled orders excluded.
+  {% if sales.sales_updated %}Updated {{ time_ago(sales.sales_updated) }}.{% endif %}</p>
+<div class="stats">
+  <div class="stat"><span class="stat-num">{{ sales.sales_count }}</span><span class="stat-label">sales</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.0f"|format(sales.revenue) }}</span><span class="stat-label">revenue (completed)</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.0f"|format(sales.pending_value) }}</span><span class="stat-label">{{ sales.pending_count }} pending (escrow)</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.0f"|format(sales.total_revenue) }}</span><span class="stat-label">total (incl. pending)</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.2f"|format(sales.avg_sale) }}</span><span class="stat-label">avg sale</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.2f"|format(sales.median_sale) }}</span><span class="stat-label">median sale</span></div>
+  <div class="stat"><span class="stat-num">£{{ "%.0f"|format(sales.biggest_sale) }}</span><span class="stat-label">biggest sale</span></div>
+</div>
+{% if sales.cancelled_count %}
+<p class="hint">{{ sales.cancelled_count }} cancelled/refunded order(s) worth £{{ "%.2f"|format(sales.cancelled_value) }} — excluded.</p>
+{% endif %}
+
+<div class="analytics-cols">
+  <section>
+    <h2>By year</h2>
+    <table class="items">
+      <thead><tr><th>Year</th><th>Sales</th><th>Revenue</th></tr></thead>
+      <tbody>
+        {% for y in sales.by_year %}
+        <tr><td>{{ y.year }}</td><td>{{ y.count }}</td><td>£{{ "%.2f"|format(y.revenue) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h2>By month <span class="hint">(last 12)</span></h2>
+    <table class="items month-table">
+      <tbody>
+        {% for m in sales.by_month %}
+        <tr>
+          <td class="month-label">{{ m.label }}</td>
+          <td class="month-bar-cell"><span class="month-bar" style="width: {{ m.pct }}%"></span></td>
+          <td class="month-count">{{ m.count }}</td>
+          <td class="month-rev">£{{ "%.0f"|format(m.revenue) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<h2 style="margin-top:1.5rem">Top sales</h2>
+<table class="items">
+  <thead><tr><th>Item</th><th>Price</th><th>Status</th><th>Date</th></tr></thead>
+  <tbody>
+    {% for s in sales.top_sales %}
+    <tr>
+      <td class="title-cell">{{ s.title }}</td>
+      <td>£{{ "%.2f"|format(s.amount) }}</td>
+      <td><span class="hint">{{ s.status }}</span></td>
+      <td>{{ s.sold_at.strftime("%d %b %Y") if s.sold_at else "—" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No Vinted sales imported yet. Click <strong>Refresh sales from Vinted</strong> above.</p>
+{% endif %}
+
+<h2 style="margin-top:1.6rem">Inventory performance</h2>
+<p class="hint">From items tracked in the app (brand/category detail the orders feed doesn't carry).</p>
+<div class="stats">
+  <div class="stat"><span class="stat-num">{{ headline.sold_count }}</span><span class="stat-label">tracked sold</span></div>
+  <div class="stat"><span class="stat-num">{{ headline.sell_through }}%</span><span class="stat-label">sell-through</span></div>
+  <div class="stat"><span class="stat-num">{{ headline.avg_days if headline.avg_days is not none else "—" }}</span><span class="stat-label">avg days to sell</span></div>
+  <div class="stat"><span class="stat-num">{{ headline.median_days if headline.median_days is not none else "—" }}</span><span class="stat-label">median days</span></div>
+</div>
+{% if headline.dts_sample %}
+<p class="hint">Days-to-sell is based on {{ headline.dts_sample }} sold item(s) that have both a listed and sold date (imported sold items often don't).</p>
+{% endif %}
+
+<div class="analytics-cols">
+  <section>
+    <h2>Best-selling brands</h2>
+    {% if by_brand %}
+    <table class="items">
+      <thead><tr><th>Brand</th><th>Sold</th><th>Revenue</th><th>Avg days</th></tr></thead>
+      <tbody>
+        {% for r in by_brand %}
+        <tr>
+          <td class="title-cell">{{ r.name }}</td>
+          <td>{{ r.count }}</td>
+          <td>£{{ "%.0f"|format(r.revenue) }}</td>
+          <td>{{ r.avg_days if r.avg_days is not none else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">No sales yet.</p>{% endif %}
+  </section>
+
+  <section>
+    <h2>Best-selling categories</h2>
+    {% if by_category %}
+    <table class="items">
+      <thead><tr><th>Category</th><th>Sold</th><th>Revenue</th><th>Avg days</th></tr></thead>
+      <tbody>
+        {% for r in by_category %}
+        <tr>
+          <td class="title-cell">{{ r.name }}</td>
+          <td>{{ r.count }}</td>
+          <td>£{{ "%.0f"|format(r.revenue) }}</td>
+          <td>{{ r.avg_days if r.avg_days is not none else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">No sales yet.</p>{% endif %}
+  </section>
+</div>
+
+<section style="margin-top:1.5rem">
+  <h2>Slowest-moving current listings</h2>
+  <p class="hint">Been listed longest without selling — candidates for a price drop.</p>
+  {% if slowest %}
+  <table class="items">
+    <thead><tr><th>Item</th><th>Brand</th><th>Price</th><th>Days listed</th><th>Drop price</th></tr></thead>
+    <tbody>
+      {% for i in slowest %}
+      <tr>
+        <td class="title-cell"><a href="/items/{{ i.id }}">{{ i.title }}</a></td>
+        <td>{{ i.brand or "—" }}</td>
+        <td>£{{ "%.2f"|format(i.price) }}</td>
+        <td>{{ i.days_listed if i.days_listed is not none else "—" }}</td>
+        <td>
+          <form method="post" action="/items/{{ i.id }}/price-drop" class="drop-form"
+                onsubmit="return confirm('Drop {{ i.title }} by this %? Updates eBay automatically.');">
+            <select name="pct">
+              <option value="5">−5%</option>
+              <option value="10" selected>−10%</option>
+              <option value="15">−15%</option>
+              <option value="20">−20%</option>
+            </select>
+            <button type="submit" class="small">Drop</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">Nothing currently listed.</p>{% endif %}
+</section>
+{% endblock %}

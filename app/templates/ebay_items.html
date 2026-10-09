@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}eBay items — CrossLister{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>eBay items</h1>
+  <div class="head-actions">
+    <form method="post" action="/ebay/import">
+      {% if accounts|length > 1 %}
+      <select name="account" title="Which seller account to import">
+        <option value="">All accounts</option>
+        {% for name in accounts %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit" class="primary">Import / refresh from eBay</button>
+    </form>
+    <form method="post" action="/ebay/promote-all"
+          onsubmit="return confirm('Add every live eBay listing to Promoted Listings? Safe to re-run — an ad that already exists is left alone.');">
+      {% if accounts|length > 1 %}
+      <select name="account" title="Which seller account to promote">
+        <option value="">All accounts</option>
+        {% for name in accounts %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit" title="Promotion only runs at publish time, so anything listed before it was switched on is live and unpromoted">
+        Promote live listings</button>
+    </form>
+  </div>
+</div>
+
+{% if msg %}<p class="flash-ok">{{ msg }}</p>{% endif %}
+{% if error %}<p class="warnings">{{ error }}</p>{% endif %}
+
+{% if not accounts %}
+<p class="hint">No eBay account connected yet — <a href="/accounts">connect one</a>.</p>
+{% endif %}
+
+<form class="toolbar" method="get" action="/ebay/items">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search title, brand, colour, size…">
+  {% if accounts|length > 1 or counts.get('-') %}
+  <select name="account" onchange="this.form.submit()" title="Seller account">
+    <option value="">All accounts</option>
+    {% for name in accounts %}
+    <option value="{{ name }}" {% if account == name %}selected{% endif %}>
+      {{ name }}{% if name == default_account %} (default){% endif %}</option>
+    {% endfor %}
+    {% if counts.get('-') %}
+    <option value="-" {% if account == '-' %}selected{% endif %}>No account recorded</option>
+    {% endif %}
+  </select>
+  {% endif %}
+  <select name="status" onchange="this.form.submit()">
+    <option value="">All</option>
+    {% for s in statuses %}
+    <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s|capitalize }}</option>
+    {% endfor %}
+  </select>
+  <select name="sort" onchange="this.form.submit()">
+    {% for value, label in sort_options %}
+    <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Search</button>
+  {% if q or status or account %}<a class="clear-link" href="/ebay/items">Clear</a>{% endif %}
+</form>
+
+{% if rows %}
+<p class="hint">{{ shown }} of {{ total }} eBay items{% if q %} matching “{{ q }}”{% endif %}
+  · {{ live }} live
+  {%- for name, n in counts.items() %} · {{ n }} on
+    {{ "no account recorded" if name == "-" else name }}{% endfor %}</p>
+
+<div class="table-scroll">
+<table class="items">
+  <thead>
+    <tr>
+      <th>Item</th>
+      <th>ID</th>
+      <th class="num">Price</th>
+      <th class="num">Qty</th>
+      <th>Status</th>
+      <th>Account</th>
+      <th>Listing</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td class="title-cell">
+        <a href="/items/{{ row.item.id }}">{{ row.item.title }}</a>
+        {% if row.item.takedown_reason %}
+        <span class="badge badge-flagged" title="{{ row.item.takedown_reason }}">⚠ removed</span>
+        {% endif %}
+        {% if row.on_vinted %}<span class="badge badge-platform">vinted</span>{% endif %}
+      </td>
+      <td class="num">{{ row.item.custom_sku or row.item.sku }}</td>
+      <td class="num">£{{ "%.2f"|format(row.item.effective_price(platform_ebay)) }}</td>
+      <td class="num">{{ row.item.remaining }}</td>
+      <td>
+        <span class="badge badge-{{ 'listed' if row.listing.status.value == 'active'
+              else ('sold' if row.listing.status.value == 'sold' else 'delisted') }}">
+          {{ row.listing.status.value }}</span>
+      </td>
+      <td>
+        {% if row.listing.seller_account %}
+        <span class="acct-chip" title="Listed on the {{ row.listing.seller_account }} account">
+          {{ row.listing.seller_account }}</span>
+        {% else %}<span class="hint">—</span>{% endif %}
+      </td>
+      <td class="num">
+        {% if row.url %}<a href="{{ row.url }}" target="_blank"
+          title="Open on eBay">{{ row.listing.platform_listing_id or "view" }}</a>
+        {% else %}<span class="hint">—</span>{% endif %}
+      </td>
+      <td class="list-actions">
+        {% if row.listing.status.value == 'active' %}
+        <form method="post" action="/items/{{ row.item.id }}/delist/ebay"
+              onsubmit="return confirm('End this eBay listing?')">
+          <button type="submit" class="list-btn">End listing</button>
+        </form>
+        {% elif row.item.remaining > 0 %}
+        <form method="post" action="/items/{{ row.item.id }}/publish/ebay">
+          {% if accounts|length > 1 %}
+          <select name="account" title="List on which account">
+            {% for name in accounts %}
+            <option value="{{ name }}" {% if name == default_account %}selected{% endif %}>
+              {{ name }}</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+          <button type="submit" class="list-btn">List on eBay</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="hint">Nothing here{% if q or status or account %} for that filter{% endif %}.
+  {% if accounts %}Run an import to pull in what's live on eBay.{% endif %}</p>
+{% endif %}
+{% endblock %}

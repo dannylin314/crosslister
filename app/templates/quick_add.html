@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Add item — CrossLister{% endblock %}
+{% block content %}
+<h1>Add item</h1>
+{% if request.query_params.get("error") %}<p class="warnings">{{ request.query_params.get("error") }}</p>{% endif %}
+
+<form method="post" action="/items/quick" enctype="multipart/form-data" class="quick-add" id="quick-form">
+  <label class="dropzone" id="dropzone">
+    <input type="file" name="photos" accept="image/*" multiple required id="qphotos">
+    <span class="dz-text">📷 Tap to choose photos — or drag &amp; drop here</span>
+    <div class="dz-preview" id="dz-preview"></div>
+  </label>
+
+  <label>Paste the AI's response here <span class="hint">(your listing format or JSON — both work)</span>
+    <button type="button" class="small" id="paste-ai">📋 Paste</button>
+    <textarea name="ai_json" id="ai-json" rows="8" placeholder="Title: ...&#10;&#10;Description:&#10;Brand: ...&#10;Colour: ..."></textarea>
+  </label>
+
+  <details class="measure-details">
+    <summary>Measurements (optional)</summary>
+    <div class="grid-measure">
+      <label>Collar <input name="collar" placeholder='e.g. 15&quot;'></label>
+      <label>Shoulder <input name="shoulder" placeholder='e.g. 17&quot;'></label>
+      <label>Pit to Pit <input name="pit_to_pit" placeholder='e.g. 24&quot;'></label>
+      <label>Sleeve <input name="sleeve"></label>
+      <label>Length <input name="length" placeholder='e.g. 29&quot;'></label>
+      <label>Waist <input name="waist"></label>
+      <label>Inseam <input name="inseam"></label>
+    </div>
+  </details>
+
+  <button type="submit" class="primary" id="qsubmit">Create listing</button>
+  <p class="hint">Paste the AI reply to auto-fill brand/colour/title/description. Leave it blank to
+    just save the photos and fill the details yourself. <a href="/items/new" class="clear-link">or add manually</a></p>
+
+  <div class="ai-manual">
+    <p class="hint" style="margin:0 0 0.4rem">Get the listing details from AI: open
+      <a href="https://claude.ai" target="_blank">claude.ai</a>, attach your photos, and paste this prompt —
+      <button type="button" class="small" id="copy-prompt"
+              onclick="navigator.clipboard.writeText(document.getElementById('ai-prompt').value); this.textContent='Copied ✓'">Copy prompt</button></p>
+    <textarea id="ai-prompt" readonly rows="3">{{ ai_manual_prompt() }}</textarea>
+  </div>
+</form>
+
+<script src="/static/photo-shrink.js?v={{ static_version() }}"></script>
+<script>
+(function () {
+  var input = document.getElementById('qphotos'),
+      prev = document.getElementById('dz-preview'),
+      dz = document.getElementById('dropzone');
+  function render() {
+    prev.innerHTML = '';
+    Array.prototype.forEach.call(input.files, function (f) {
+      if (!f.type.startsWith('image/')) return;
+      var img = document.createElement('img');
+      img.src = URL.createObjectURL(f);
+      prev.appendChild(img);
+    });
+    if (input.files.length) dz.classList.add('has-files');
+  }
+  if (input) input.addEventListener('change', render);
+  ['dragover', 'dragenter'].forEach(function (e) {
+    dz.addEventListener(e, function (ev) { ev.preventDefault(); dz.classList.add('drag'); });
+  });
+  ['dragleave', 'drop'].forEach(function (e) {
+    dz.addEventListener(e, function (ev) { ev.preventDefault(); dz.classList.remove('drag'); });
+  });
+  dz.addEventListener('drop', function (ev) {
+    if (ev.dataTransfer && ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; render(); }
+  });
+
+  // one-tap paste of the AI reply. Clipboard read needs a secure context
+  // (localhost or https) — over plain http from the phone we fall back to
+  // focusing the box so the native paste is one press away.
+  var pasteBtn = document.getElementById('paste-ai'),
+      aiBox = document.getElementById('ai-json');
+  if (pasteBtn) pasteBtn.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (t) {
+        if (t) { aiBox.value = t; pasteBtn.textContent = 'Pasted ✓'; }
+        else { pasteBtn.textContent = 'Clipboard empty'; }
+      }).catch(function () { aiBox.focus(); pasteBtn.textContent = 'Press paste/Ctrl+V'; });
+    } else { aiBox.focus(); pasteBtn.textContent = 'Press paste/Ctrl+V'; }
+  });
+
+  // Prevent duplicate items from a double-click/tap: once the form starts
+  // submitting, lock the button and ignore further submits. (The submit event
+  // only fires after HTML5 validation passes, so a missing-photos error won't
+  // leave the button stuck.)
+  var quickForm = document.getElementById('quick-form'),
+      submitBtn = document.getElementById('qsubmit'),
+      submitting = false,
+      photosReady = false;
+  if (quickForm) quickForm.addEventListener('submit', function (e) {
+    if (submitting) { e.preventDefault(); return; }
+    // First pass: downscale the selected photos, swap them into the input, then
+    // submit for real. form.submit() posts directly without re-firing this event.
+    if (!photosReady && window.CLShrink && input && input.files && input.files.length) {
+      e.preventDefault();
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Optimising photos…'; }
+      CLShrink.shrinkFiles(input.files).then(function (list) {
+        CLShrink.swapInto(input, list);
+        photosReady = true; submitting = true;
+        if (submitBtn) submitBtn.textContent = 'Creating…';
+        quickForm.submit();
+      }).catch(function () {
+        photosReady = true; submitting = true; quickForm.submit();
+      });
+      return;
+    }
+    submitting = true;
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Creating…'; }
+  });
+
+  // When you come BACK to this page (browser Back / bfcache restore), start
+  // fresh so you can generate a brand-new listing — browsers otherwise restore
+  // the photos, pasted AI reply and measurements from the last one.
+  window.addEventListener('pageshow', function (e) {
+    var nav = (performance.getEntriesByType('navigation')[0] || {}).type;
+    if (e.persisted || nav === 'back_forward') {
+      if (quickForm) quickForm.reset();
+      prev.innerHTML = '';
+      dz.classList.remove('has-files');
+      var det = document.querySelector('.measure-details');
+      if (det) det.open = false;
+      if (pasteBtn) pasteBtn.textContent = '📋 Paste';
+      // re-arm the submit button so the restored page can create again
+      submitting = false; photosReady = false;
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create listing'; }
+    }
+  });
+})();
+</script>
+{% endblock %}

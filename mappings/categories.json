@@ -1,0 +1,19 @@
+{
+  "_comment": "internal category -> platform categories. eBay IDs come from the Taxonomy API (M2); Vinted paths are the breadcrumb shown in their listing form (M4). Edit freely.",
+  "mens-tshirts": {
+    "ebay_category_id": null,
+    "vinted_path": ["Men", "Clothes", "Tops & t-shirts", "T-shirts"]
+  },
+  "mens-hoodies": {
+    "ebay_category_id": null,
+    "vinted_path": ["Men", "Clothes", "Jumpers & sweaters", "Hoodies & sweatshirts"]
+  },
+  "womens-dresses": {
+    "ebay_category_id": null,
+    "vinted_path": ["Women", "Clothes", "Dresses"]
+  },
+  "trainers": {
+    "ebay_category_id": null,
+    "vinted_path": ["Men", "Shoes", "Trainers"]
+  }
+}
