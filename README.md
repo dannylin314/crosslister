@@ -1,5 +1,7 @@
 # CrossLister
 
+**Project dates:** July 2026 to present. First published here on 9 October 2026 as a single snapshot of a private working copy, so the commit history does not show the working period.
+
 A self-hosted crosslisting tool for a UK secondhand-clothing resale operation. One local
 inventory of ~340 items, published to **eBay** and **Vinted** across multiple seller
 accounts, with sales on one platform automatically taking the stock down on the other.
