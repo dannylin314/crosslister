@@ -15,7 +15,11 @@ def connect(label):
     auth.adopt_account(label)
 
 
-def test_the_page_lists_every_connected_account(session, client, data_dir):
+def test_the_page_lists_every_connected_account(session, client, data_dir, monkeypatch):
+    # The account list only renders when eBay credentials are configured; set
+    # them here so the test doesn't depend on a developer's local .env.
+    for key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REDIRECT_URI"):
+        monkeypatch.setenv(key, "test")
     connect("seller-one")
     connect("seller-two")
     page = client.get("/accounts").text
